@@ -1,5 +1,5 @@
 // 숫자가 깨지지 않는지(NaN·Infinity·범위), 모든 이벤트가 한 번 이상 나오는지, 세이브를 중간에 다시 불러와도 이어지는지 확인
-const { SIM, D, makeIO } = require('./load');
+const { SIM, D, makeIO, pickNode } = require('./load');
 function bad(o, p = '') {
   if (typeof o === 'number') return Number.isFinite(o) ? null : p;
   if (o && typeof o === 'object') for (const k in o) { const r = bad(o[k], p + '.' + k); if (r) return r; }
@@ -10,12 +10,16 @@ function bad(o, p = '') {
   const N = +process.argv[2] || 150;
   for (let i = 0; i < N; i++) {
     let G = SIM.newGame({ seed: 31337 + i * 6151, name: 't', pos: ['FW', 'MF', 'DF', 'GK'][i % 4] });
-    const io = makeIO(G, { beat: 'random', mini: 'random' });
+    const io = makeIO(G, { beat: 'random', mini: 'random', shop: 'random', cards: 'random', camp: 'random', points: 'random' });
+    const viaMap = i % 2 === 0;
     let g = 0;
     while (G.phase !== 'retired' && g++ < 900) {
       if (G.phase === 'week') {
         if (SIM.canTalk(G) && SIM.chance(G, 0.3)) { const o = SIM.talkOptions(G); SIM.talk(G, SIM.pick(G, o).key); }
-        await SIM.playWeek(G, SIM.pick(G, Object.keys(SIM.ACTIONS)), io, SIM.pick(G, SIM.attrKeys(G.p)));
+        if (viaMap) { await SIM.runNode(G, pickNode(G, 'random'), io); if (SIM.chance(G, 0.5)) SIM.autoEquip(G.p); }
+        else await SIM.playWeek(G, SIM.pick(G, Object.keys(SIM.ACTIONS)), io, SIM.pick(G, SIM.attrKeys(G.p)));
+        if (G.p.equip && G.p.equip.length > SIM.slotCount(G.p)) problems.push(`${i}: 카드 칸 초과`);
+        if (G.p.money < 0 || G.p.pts < 0) problems.push(`${i}: 돈·포인트 음수`);
       }
       else await SIM.endSeason(G, io);
       // 저장했다가 다시 불러온 것처럼 이어 간다

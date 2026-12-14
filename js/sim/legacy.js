@@ -59,7 +59,9 @@
       if (p.traits[t.id] || !t.when(G)) continue;
       p.traits[t.id] = G.year;
       if (t.on) t.on(G);
-      await io.show('unlock', { kind: 'trait', id: t.id, title: t.name, desc: t.desc });
+      const cid = SIM.TRAIT_CARD && SIM.TRAIT_CARD[t.id];
+      const got = cid ? SIM.gainCard(G, cid) : null;
+      await io.show('unlock', { kind: 'trait', id: t.id, title: t.name, desc: t.desc, card: got && got.id, up: got && got.up });
     }
     for (const [k, steps, label] of MS) {
       const v = msValue(G, k);
@@ -88,7 +90,7 @@
   // 각성: 아주 잘한 경기 뒤 가끔 능력치가 확 오른다
   SIM.maybeAwaken = async function (G, res, io) {
     const p = G.p;
-    if (!res.rating || res.rating < 8.3 || p.age > 29 || G.season.awoke || !chance(G, 0.12)) return;
+    if (!res.rating || res.rating < 8.3 || p.age > 29 || G.season.awoke || !chance(G, 0.12 + SIM.cardFx(G, 'awaken'))) return;
     G.season.awoke = true;
     const [a, b] = SIM.mainAttrs(p.pos);
     const before = SIM.ovr(p);
@@ -100,7 +102,11 @@
 
   // 장면 미니게임에서 쓰는 특성 보너스
   SIM.traitWidth = function (G, kind, spec, fx) {
-    let w = 0;
+    let w = SIM.cardFx(G, 'wAll') + (G.season && G.season.bossMod ? G.season.bossMod : 0);
+    if (fx && (fx.boss || fx.final)) w += SIM.cardFx(G, 'wBoss');
+    if (kind === 'shot') w += SIM.cardFx(G, 'wShot', spec);
+    if (kind === 'dive') w += SIM.cardFx(G, 'wDive', spec);
+    if (kind === 'tackle') w += SIM.cardFx(G, 'wTackle', spec);
     if (SIM.has(G, 'clutch') && fx && (fx.ko || fx.final || fx.comp === 'tour')) w += 0.03;
     if (kind === 'shot') {
       if (SIM.has(G, 'goal_machine')) w += 0.02;

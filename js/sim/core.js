@@ -156,7 +156,22 @@
       intl: { caps: 0, goals: 0, youthCaps: 0 },
       trophies: [], awards: [], ballon: [],
       career: [],
+      lv: 1, xp: 0, pts: 0, money: 20, cards: {}, equip: [],
     };
+    // 레전드의 아들: 외모 일부와 잠재력 보너스, 전설 카드
+    const par = opts.parent;
+    if (par) {
+      G.p.pot = SIM.clamp(G.p.pot + SIM.sonBonus(par), 60, 96);
+      G.p.parent = { name: par.name, peak: par.peak, no: par.retiredNo ? par.retiredNo.no : null, pos: par.pos };
+      G.p.pop = 12;
+    }
+    SIM.gainCard(G, SIM.STARTER[pos]);
+    if (opts.startCard && SIM.card(opts.startCard)) SIM.gainCard(G, opts.startCard);
+    else {
+      const commons = SIM.cardChoices(G, 1).filter((id) => SIM.card(id).rar === 'c');
+      if (commons[0]) SIM.gainCard(G, commons[0]);
+    }
+    if (par) SIM.gainCard(G, 'father');
     G.p.rival = {
       name: SIM.koName(G),
       ovr: SIM.ovr(G.p) + SIM.ri(G, 0, 3),

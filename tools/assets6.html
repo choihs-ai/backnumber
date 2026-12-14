@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><body style="background:#F2EBDD;margin:8px">
+<div id="a"></div>
+<script src="../js/pixel/core.js"></script><script src="../js/pixel/player.js"></script><script src="../js/pixel/badge.js"></script><script src="../js/pixel/icons.js"></script><script src="../js/pixel/top.js"></script>
+<script>
+const a=document.getElementById('a');
+const add=(c,s=4)=>{c.style.width=c.width*s+'px';c.style.imageRendering='pixelated';c.style.margin='3px';a.appendChild(c);};
+const kits=[{primary:'#1F4E9C',secondary:'#F2EBDD',pattern:'solid',shorts:'#F2EBDD'},{primary:'#C8352B',secondary:'#1E1E1E',pattern:'vstripe',shorts:'#1E1E1E'},{primary:'#E0C341',secondary:'#1E1E1E',pattern:'solid'}];
+kits.forEach((k,i)=>{for(let d=0;d<4;d++)for(let f=0;f<3;f++)add(PX.topPlayer({skin:i,hairColor:i},k,d,f,i===2),5);a.appendChild(document.createElement('br'));});
+['cone','event','shop','elite','boss','lock','ball','rest'].forEach(n=>add(PX.iconCanvas(n,3),1));
+a.appendChild(document.createElement('br'));
+const marks=['flame','bolt','curve','crown','plus','wave','clock','clover','eye','two'];
+Object.values(PX.CARD_ICON).forEach((n,i)=>add(PX.iconCanvas(n,3,marks[i%marks.length]),1));
+</script>

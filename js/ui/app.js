@@ -63,7 +63,7 @@
       } else if (t === 'badge') {
         const club = D.CLUBS[n.dataset.club];
         c = PX.badgeElement(club, sc);
-      } else if (t === 'icon') c = PX.iconCanvas(n.dataset.name, sc);
+      } else if (t === 'icon') c = PX.iconCanvas(n.dataset.name, sc, n.dataset.mark || undefined);
       else if (t === 'trophy') c = PX.trophyCanvas(n.dataset.name, sc);
       if (c) n.replaceWith(c);
     });
@@ -153,13 +153,33 @@
         <div class="btn-row"><button class="btn" data-v="no">취소</button><button class="btn primary" data-v="yes">지우고 시작</button></div>`);
       if ((await choose()) === 'no') return pickSlot(mode);
     }
+    const hall = store.get('hall') || [];
+    if (hall.length) {
+      render(`${top('새 커리어')}
+        <button class="btn" data-v="fresh"><span class="t">새 선수</span><span class="d">아무것도 없는 고1에서 시작</span></button>
+        <button class="btn" data-v="son"><span class="t">레전드의 아들</span><span class="d">명예의 전당 선수의 아들. 성과 외모를 물려받고 잠재력 보너스, 전설 카드 '아버지의 등번호'</span></button>
+        ${next('뒤로').replace('data-v="next"', 'data-v="back"').replace('primary', '')}`);
+      const v = await choose();
+      if (v === 'back') return pickSlot(mode);
+      if (v === 'son') {
+        render(`${top('누구의 아들?')}
+          ${hall.slice(0, 12).map((h, i) => `<button class="btn" data-v="${i}"><span class="between"><span class="t">${esc(h.name)}</span><span class="small">${SIM.POS[h.pos]} · 최고 OVR ${h.peak}</span></span><span class="d">${h.from}–${h.to} · ${h.goals}골 · 트로피 ${h.trophies}${h.ballonWins ? ` · 발롱도르 ${h.ballonWins}회` : ''} · 잠재력 +${SIM.sonBonus(h)}</span></button>`).join('')}
+          ${next('뒤로').replace('data-v="next"', 'data-v="back"').replace('primary', '')}`);
+        const k = await choose();
+        if (k === 'back') return pickSlot(mode);
+        return createScreen(hall[+k]);
+      }
+    }
     return createScreen();
   }
 
   // ── 선수 만들기
-  async function createScreen() {
+  async function createScreen(parent) {
     SIM.applyNames(null);
-    const st = { name: '', pos: 'FW', foot: 'R', look: { skin: 1, hairStyle: 0, hairColor: 0 }, sc: Math.floor(Math.random() * D.SCHOOLS.length) };
+    const st = { name: '', pos: 'FW', foot: 'R', look: { skin: 1, hairStyle: 0, hairColor: 0 }, sc: Math.floor(Math.random() * D.SCHOOLS.length), card: 0 };
+    if (parent && parent.look) { st.look.skin = parent.look.skin; st.look.hairColor = parent.look.hairColor; st.pos = parent.pos; }
+    const surname = parent ? Array.from(parent.name)[0] : '';
+    const pool = [null].concat(((store.get('meta') || {}).pool || []).filter((id) => SIM.card(id)));
     const draw = () => {
       const kit = kitFor(D.SCHOOLS[st.sc][0], st.pos === 'GK');
       const s = Object.assign({}, st.look, { kit, gk: st.pos === 'GK' });
@@ -173,9 +193,12 @@
       $app.querySelector('#hairL').textContent = PX.HAIR_STYLES[st.look.hairStyle].name;
       $app.querySelector('#colL').textContent = PX.HAIR_COLORS[st.look.hairColor].name;
       $app.querySelector('#sch').placeholder = D.SCHOOLS[st.sc][1];
+      const cl = $app.querySelector('#cardL');
+      if (cl) cl.textContent = pool[st.card] ? `${SIM.card(pool[st.card]).name} (${SIM.card(pool[st.card]).tag})` : '무작위 일반 카드';
     };
-    render(`${top('새 선수', '고등학교 1학년')}
-      <div class="field"><label>이름</label><input id="nm" maxlength="8" placeholder="예: 최현석" autocomplete="off"></div>
+    render(`${top(parent ? `${esc(parent.name)}의 아들` : '새 선수', '고등학교 1학년')}
+      ${parent ? `<div class="notice info">아버지 ${esc(parent.name)}. 잠재력 +${SIM.sonBonus(parent)}, 전설 카드 '아버지의 등번호'를 들고 시작한다.</div>` : ''}
+      <div class="field"><label>이름${parent ? ` <span class="small">(성은 ${esc(surname)})</span>` : ''}</label><input id="nm" maxlength="${parent ? 7 : 8}" placeholder="${parent ? '이름만. 예: 현석' : '예: 최현석'}" autocomplete="off"></div>
       <div class="field"><label>포지션</label><div class="seg">
         ${Object.entries(SIM.POS).map(([k, v]) => `<button data-pos="${k}">${v}</button>`).join('')}</div></div>
       <div class="field"><label>주발</label><div class="seg"><button data-foot="R">오른발</button><button data-foot="L">왼발</button></div></div>
@@ -186,9 +209,10 @@
         <div class="stepper"><button data-step="hairStyle:-1">◀</button><span>머리 · <b id="hairL"></b></span><button data-step="hairStyle:1">▶</button></div>
         <div class="stepper"><button data-step="hairColor:-1">◀</button><span>머리색 · <b id="colL"></b></span><button data-step="hairColor:1">▶</button></div>
       </div></div></div>
+      ${pool.length > 1 ? `<div class="field"><label>시작 카드 <span class="small">은퇴한 선수들이 남긴 전설 카드</span></label><div class="stepper"><button data-step="card:-1">◀</button><span><b id="cardL"></b></span><button data-step="card:1">▶</button></div></div>` : ''}
       ${next('입학한다')}`);
     draw();
-    const max = { skin: PX.SKIN.length, hairStyle: PX.HAIR_STYLES.length, hairColor: PX.HAIR_COLORS.length, sc: D.SCHOOLS.length };
+    const max = { skin: PX.SKIN.length, hairStyle: PX.HAIR_STYLES.length, hairColor: PX.HAIR_COLORS.length, sc: D.SCHOOLS.length, card: pool.length };
     await new Promise((res) => {
       $app.onclick = (e) => {
         const b = e.target.closest('button');
@@ -199,9 +223,11 @@
         else if (b.dataset.step) {
           const [k, d] = b.dataset.step.split(':');
           if (k === 'sc') st.sc = (st.sc + +d + max.sc) % max.sc;
+          else if (k === 'card') st.card = (st.card + +d + max.card) % max.card;
           else st.look[k] = (st.look[k] + +d + max[k]) % max[k];
         } else if (b.dataset.v === 'next') {
-          st.name = $app.querySelector('#nm').value.trim();
+          st.name = $app.querySelector('#nm').value.trim().replace(/[<>&"'`\\]/g, '');
+          if (parent && st.name) st.name = surname + st.name;
           if (!st.name) { $app.querySelector('#nm').focus(); toast('이름을 적어 주세요'); return; }
           $app.onclick = null;
           return res();
@@ -210,7 +236,7 @@
       };
     });
     const schoolName = $app.querySelector('#sch').value.trim();
-    G = SIM.newGame({ name: st.name, pos: st.pos, foot: st.foot, look: st.look, school: D.SCHOOLS[st.sc][0], schoolName, seed: (Date.now() ^ (Math.random() * 1e9)) | 0 });
+    G = SIM.newGame({ name: st.name, pos: st.pos, foot: st.foot, look: st.look, school: D.SCHOOLS[st.sc][0], schoolName, parent, startCard: pool[st.card] || null, seed: (Date.now() ^ (Math.random() * 1e9)) | 0 });
     save();
     const p = G.p;
     render(`${top('입학')}
@@ -219,7 +245,10 @@
         <p>${D.CLUBS[p.club].name} 1학년. ${SIM.POS[p.pos]}. 주전 선배들 뒤에서 시작한다.</p>
         <p style="margin-top:8px">${SIM.potentialComment(p)}</p>
         <p style="margin-top:8px" class="muted">라이벌: ${esc(p.rival.name)} (${D.CLUBS[p.rival.club].name}). 같은 해에 입학했고 벌써 소문이 났다.</p>
-      </div>${next('첫 주 시작')}`);
+        ${p.parent ? `<p style="margin-top:8px">기자들이 벌써 와 있다. "${esc(p.parent.name)}의 아들이 축구를 시작했다."</p>` : ''}
+      </div>
+      <h3>시작 카드</h3><div class="kgrid">${p.equip.map((id) => cardHtml(id, { small: true })).join('')}</div>
+      ${next('지도를 펼친다')}`);
     await choose();
     return run();
   }
@@ -229,19 +258,18 @@
     SIM.applyNames(G);
     while (G && G.phase !== 'retired') {
       if (G.phase === 'week') {
-        const { action, focus } = await hub();
-        if (action === 'quit') { save(); return title(); }
-        if (action === 'retired') break;
-        // 한 턴 = 6주. 정한 훈련으로 몰아서 진행하고 큰 경기·소식·이적만 멈춘다
-        const end = G.week <= 6 ? 6 : 12;
-        turn = { from: G.week, to: end, year: G.year, results: [], ovr: SIM.ovr(G.p), attrs: Object.assign({}, G.p.attrs), action, club: G.p.club, injuredAt: null };
-        while (G && G.phase === 'week' && G.week <= end && G.year === turn.year) {
-          const heavy = ['train', 'focus', 'special', 'setpiece'].includes(action);
-          const a = heavy && G.p.fatigue >= 68 ? 'recovery' : action;
-          await SIM.playWeek(G, a, io, focus);
-          save();
-        }
-        if (G) await turnScreen(turn);
+        // v0.5 세이브: 지도와 카드가 없으면 지금 주차에 맞춰 만든다
+        if (!G.season.map) { G.season.map = SIM.makeMap(G); G.season.map.at = Math.min(2, Math.floor((G.week - 1) / 3) - 1); for (let r = 0; r <= G.season.map.at; r++) G.season.map.path.push(1); G.season.map.col = G.season.map.at >= 0 ? 1 : null; }
+        SIM.ensureCards(G.p);
+        if (!Object.keys(G.p.cards).length) SIM.gainCard(G, SIM.STARTER[G.p.pos]);
+        const r = await hub();
+        if (r.action === 'quit') { save(); return title(); }
+        if (r.action === 'retired') break;
+        // 지도 칸 하나 = 3주. 큰 경기·소식·이적만 멈춘다
+        turn = { from: G.week, year: G.year, results: [], ovr: SIM.ovr(G.p), attrs: Object.assign({}, G.p.attrs), club: G.p.club, injuredAt: null };
+        const info = await SIM.runNode(G, r.col, io);
+        save();
+        if (G) await nodeScreen(info);
         turn = null;
       } else {
         await SIM.endSeason(G, io);
@@ -252,6 +280,9 @@
       const hall = store.get('hall') || [];
       hall.unshift(G.hall);
       store.set('hall', hall.slice(0, 50));
+      const meta = store.get('meta') || { pool: [] };
+      (G.hall.cards || []).forEach((id) => { const c = SIM.card(id); if (c && c.rar === 'l' && !c.son && !meta.pool.includes(id)) meta.pool.push(id); });
+      store.set('meta', meta);
       clearSlot(slot);
       G = null;
     }
@@ -273,10 +304,10 @@
     const played = rs.filter((r) => r.mins > 0).length;
     if (t.injuredAt) return [`${name}, 부상으로 쓰러져`, `${t.injuredAt}주 결장. ${club}에 비상이 걸렸다.`];
     if (hat) return [`${name}, ${hat.fx.opp}전 해트트릭!`, `${club} ${hat.gm}-${hat.go} 승리. 경기장이 ${name}의 이름으로 가득 찼다.`];
-    if (g >= 5) return [`${name}, 6주 동안 ${g}골 폭발`, `득점 레이스 선두권. 상대 수비수들의 악몽이 됐다.`];
+    if (g >= 4) return [`${name}, ${g}골 폭발`, `득점 레이스 선두권. 상대 수비수들의 악몽이 됐다.`];
     if (brace) return [`${name} 멀티골, ${club} 웃었다`, `${brace.fx.opp}전 ${brace.gm}-${brace.go}. 평점 ${brace.rating.toFixed(1)}.`];
-    if ((p.pos === 'GK' || p.pos === 'DF') && cs >= 4) return [`${club} 무실점 행진, 그 중심에 ${name}`, `6주 동안 무실점 ${cs}경기.`];
-    if (as >= 4) return [`${name}의 발끝에서 시작된다`, `6주 동안 도움 ${as}개.`];
+    if ((p.pos === 'GK' || p.pos === 'DF') && cs >= 4) return [`${club} 무실점 행진, 그 중심에 ${name}`, `무실점 ${cs}경기.`];
+    if (as >= 4) return [`${name}의 발끝에서 시작된다`, `도움 ${as}개.`];
     if (w >= Math.max(4, rs.length * 0.7)) return [`${club} 거침없는 질주`, `${rs.length}경기 ${w}승. ${name}도 힘을 보탰다.`];
     if (played <= rs.length * 0.25 && rs.length >= 4) return [`${name}, 벤치에서 기회를 기다린다`, `${rs.length}경기 중 ${played}경기 출전. 다음 턴이 중요하다.`];
     if (l >= Math.max(3, rs.length * 0.5)) return [`${club} 흔들린다`, `${rs.length}경기 ${l}패. 반등이 필요하다.`];
@@ -284,7 +315,7 @@
     return [`${club} ${w}승 ${rs.length - w - l}무 ${l}패`, played ? `${name} ${played}경기 ${g}골 ${as}도움.` : `${name}은(는) 이번 턴 경기에 나서지 못했다.`];
   }
 
-  async function turnScreen(t) {
+  async function turnScreen(t, o = {}) {
     const p = G.p;
     const rs = t.results;
     const club = rs.filter((r) => !r.fx.intl);
@@ -302,8 +333,8 @@
       const me = r.mins ? `${r.goals ? `<b>${r.goals}골</b> ` : ''}${r.assists ? `<b>${r.assists}도움</b> ` : ''}${ratingTag(r.rating)}${r.rating >= 8 ? ' <span class="mom">MOM</span>' : ''}` : `<span class="muted">${roleKo[r.role]}</span>`;
       return `<div class="mrow"><span class="res ${res}">${{ W: '승', D: '무', L: '패' }[res]}</span><span class="mo">${r.fx.intl ? '대표팀 · ' : ''}${esc(r.fx.opp)} ${r.gm}:${r.go}${r.fx.tag ? ` <span class="red small">${esc(r.fx.tag)}</span>` : ''}</span><span class="mm">${me}</span></div>`;
     };
-    const date = `${t.year}년 ${t.from === 1 ? '봄' : '가을'}`;
-    render(`${top(`${t.year} 시즌 · ${t.from}~${Math.min(t.to, 12)}주`, SIM.actionName(G, t.action))}
+    const date = `${t.year}년 ${t.from <= 3 ? '봄' : t.from <= 6 ? '초여름' : t.from <= 9 ? '가을' : '겨울'}`;
+    render(`${top(`${t.year} 시즌 · ${t.from}~${Math.min(t.to, 12)}주`, o.label || '')}
       <div class="news"><div class="mast"><b>등번호 일보</b><span>${date}</span></div>
         <h2 class="hl">${esc(h1)}</h2><p class="sub">${esc(h2)}</p></div>
       <div class="kpis">
@@ -313,6 +344,7 @@
         <div><span>MOM</span><b>${mom}</b></div>
       </div>
       <div class="ovrline">OVR <b id="ovrA">${t.ovr}</b>${o2 !== t.ovr ? ` → <b class="red" id="ovrB">${o2}</b>` : ''}<span class="small"> ${up.map(([k, v]) => `${SIM.ATTR_NAMES[k]} +${v.toFixed(1)}`).join(' · ')}</span></div>
+      ${(o.extra || []).length ? `<div class="nodex">${o.extra.map((x) => `<div>${x}</div>`).join('')}</div>` : ''}
       <h3>주요 경기 <span class="small">팀 ${w}승 ${club.length - w - l}무 ${l}패</span></h3>
       ${notable.slice(-8).map(row).join('') || '<p class="muted" style="font-size:13px">눈에 띄는 경기는 없었다.</p>'}
       ${next()}`);
@@ -321,53 +353,129 @@
     await choose();
   }
 
-  // ── 허브
-  let hubTab = 'week';
+  // ── 허브 (시즌 지도)
+  let hubTab = 'map';
+  const NODE_ICON = (t) => PX.NODE_ICON[t];
+  function statusCard() {
+    const p = G.p, club = D.CLUBS[p.club];
+    const bar = (label, v, warn) => `<span class="lab">${label}</span><span class="bar ${warn ? 'warn' : ''}"><i style="width:${Math.round(v)}%"></i></span><span class="v">${Math.round(v)}</span>`;
+    const need = SIM.xpNeed(p.lv);
+    return `<div class="card pcard">
+      <div class="spr"><span data-px="player" data-scale="3"></span></div>
+      <div class="info">
+        <div class="name">${esc(p.name)}${p.flags.captain ? ' <span class="cap">C</span>' : ''}</div>
+        <div class="clubline"><span data-px="badge" data-club="${p.club}" data-scale="1"></span><span>${club.name}</span></div>
+        <div class="nums"><span class="ovr">${SIM.ovr(p)}</span><span class="kv">등번호<br><b>${p.squadNo}</b></span><span class="kv">${SIM.POS[p.pos]}<br><b>${p.age}세</b></span></div>
+        <div class="lvline"><span class="lv">Lv.${p.lv}</span><span class="bar xp"><i style="width:${Math.round(p.xp / need * 100)}%"></i></span><span class="money">${SIM.fmtMoney(p.money || 0)}</span></div>
+        <div class="bars">${bar('피로', p.fatigue, p.fatigue >= 60)}${bar('신뢰', p.trust)}${bar('인기', p.pop)}</div>
+      </div>
+    </div>`;
+  }
+  function mapPanel() {
+    const S = G.season, M = S.map;
+    const nextRow = M.at + 1;
+    const rows = M.rows.map((row, r) => ({ row, r })).reverse();
+    const weeks = (r) => `${r * 3 + 1}~${r * 3 + 3}주`;
+    const cell = (t, r, c) => {
+      const passed = r < nextRow;
+      const chosen = passed && M.path[r] === c;
+      const can = r === nextRow && SIM.reachable(M, r, c) && !(t === 'camp' && G.p.injury > 0 && false);
+      const n = SIM.NODE[t];
+      return `<button class="node n-${t} ${chosen ? 'done' : ''} ${passed && !chosen ? 'gone' : ''} ${can ? 'can' : ''}" data-v="${can ? `node:${c}` : 'noop'}" data-r="${r}" data-c="${c}" ${can ? '' : 'tabindex="-1"'}>
+        <span data-px="icon" data-name="${NODE_ICON(t)}" data-scale="2"></span><span class="nn">${n.name}</span>${can ? `<span class="nd">${n.desc}</span>` : ''}</button>`;
+    };
+    return `<div class="mapwrap"><canvas class="maplines"></canvas>
+      ${rows.map(({ row, r }) => `<div class="maprow ${row.length === 1 ? 'one' : ''} ${r === nextRow ? 'next' : ''}"><span class="wk">${weeks(r)}</span>${row.map((t, c) => cell(t, r, c)).join('')}</div>`).join('')}
+    </div>
+    <p class="small muted center" style="margin:6px 0 2px">아래에서 위로. 바로 위 칸이나 대각선 칸으로만 갈 수 있다. 칸 하나는 3주.</p>`;
+  }
+  function drawMapLines() {
+    const wrap = $app.querySelector('.mapwrap');
+    if (!wrap) return;
+    const cv = wrap.querySelector('.maplines');
+    const R = wrap.getBoundingClientRect();
+    cv.width = R.width; cv.height = R.height;
+    const ctx = cv.getContext('2d');
+    const M = G.season.map;
+    const pos = {};
+    wrap.querySelectorAll('.node').forEach((b) => { const r = b.getBoundingClientRect(); pos[b.dataset.r + ':' + b.dataset.c] = [r.left - R.left + r.width / 2, r.top - R.top + r.height / 2]; });
+    for (let r = 0; r < M.rows.length - 1; r++) {
+      M.rows[r].forEach((_, c) => {
+        M.rows[r + 1].forEach((__, c2) => {
+          if (M.rows[r + 1].length > 1 && Math.abs(c - c2) > 1) return;
+          const a = pos[r + ':' + c], b = pos[(r + 1) + ':' + c2];
+          if (!a || !b) return;
+          const walked = M.path[r] === c && M.path[r + 1] === c2;
+          const live = M.at + 1 === r + 1 && (M.at < 0 ? false : M.path[M.at] === c);
+          ctx.strokeStyle = walked ? '#C8352B' : live ? '#1E1E1E' : 'rgba(30,30,30,0.25)';
+          ctx.lineWidth = walked ? 3 : 2;
+          ctx.setLineDash(walked ? [] : [3, 4]);
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        });
+      });
+    }
+  }
+  function cardHtml(id, o = {}) {
+    const c = SIM.card(id);
+    if (!c) return '';
+    const lv = (G && G.p.cards && G.p.cards[id]) || 1;
+    return `<div class="kcard r-${c.rar} ${o.on ? 'on' : ''} ${o.small ? 'small' : ''}" data-v="${o.v || 'noop'}">
+      <div class="kc-top"><span class="kc-tag">${c.tag}</span><span class="kc-rar">${SIM.RARITY[c.rar]}${lv >= 2 ? ' ★' : ''}</span></div>
+      <span data-px="icon" data-name="${PX.CARD_ICON[c.tag]}" data-mark="${c.mark || ''}" data-scale="${o.small ? 2 : 3}"></span>
+      <div class="kc-name">${c.name}</div>${o.small ? '' : `<div class="kc-desc">${c.desc}${lv >= 2 ? ' (1.5배)' : ''}</div>`}</div>`;
+  }
+  function cardsPanel() {
+    const p = G.p;
+    const slots = SIM.slotCount(p);
+    const eq = p.equip || [];
+    const own = Object.keys(p.cards || {}).sort((a, b) => ({ l: 0, r: 1, c: 2 })[SIM.card(a).rar] - ({ l: 0, r: 1, c: 2 })[SIM.card(b).rar]);
+    const sets = SIM.activeSets(p);
+    const tags = {};
+    eq.forEach((id) => { const t = SIM.card(id).tag; tags[t] = (tags[t] || 0) + 1; });
+    return `<h3>장착 ${eq.length}/${slots} <span class="small">카드를 눌러 빼거나 끼기 · 레벨 8, 18에 칸이 늘어난다</span></h3>
+      <div class="kgrid eq">${Array.from({ length: slots }, (_, i) => eq[i] ? cardHtml(eq[i], { on: true, v: `uneq:${eq[i]}` }) : '<div class="kcard empty">빈 칸</div>').join('')}</div>
+      <p class="small" style="margin:6px 0">${sets.length ? sets.map((t) => `<b class="red">${t} 세트</b> ${SIM.SETS[t].desc}`).join('<br>') : `같은 태그 3장을 끼면 세트 효과. ${Object.entries(tags).map(([t, n]) => `${t} ${n}/3`).join(' · ')}`}</p>
+      <h3>보유 카드 ${own.length}/${SIM.CARDS.length - 1}</h3>
+      <div class="kgrid">${own.filter((id) => !eq.includes(id)).map((id) => cardHtml(id, { v: `eq:${id}`, small: true })).join('') || '<p class="muted small">끼지 않은 카드가 없다</p>'}</div>
+      <button class="btn slim" data-v="autoeq"><span class="t">자동 장착</span><span class="d">등급 높은 순으로 끼운다</span></button>`;
+  }
   async function hub() {
     for (;;) {
-      const p = G.p, S = G.season, club = D.CLUBS[p.club];
-      const ovr = SIM.ovr(p);
+      const p = G.p, S = G.season;
       const notices = [];
-      if (p.injury > 0) notices.push(`<div class="notice">부상 중. ${p.injury}주 더 쉬어야 한다. 이번 주는 휴식이나 영상 분석만 할 수 있다.</div>`);
+      if (p.injury > 0) notices.push(`<div class="notice">부상 중. ${p.injury}주 더 쉬어야 한다. 휴식 칸이 두 배로 빨리 낫는다.</div>`);
       if (p.military) notices.push(`<div class="notice info">군 복무 중. 전역까지 ${p.military.weeksLeft}주.</div>`);
       if (p.loan) notices.push(`<div class="notice info">${clubName(p.loan.from)}에서 임대 중. 시즌이 끝나면 돌아간다.</div>`);
-      if (S.called && [3, 7, 10].includes(G.week)) notices.push('<div class="notice info">이번 주 대표팀 소집. 평가전 2경기가 잡혀 있다.</div>');
+      if (p.pts > 0) notices.push(`<div class="notice info">찍지 않은 능력치 포인트 ${p.pts}개. 능력치 탭에서 찍을 수 있다.</div>`);
       if (!p.exempt && !p.militaryDone && !p.military && p.age >= 25 && SIM.isPro(G)) notices.push(`<div class="notice">병역: ${27 - p.age >= 0 ? `${27 - p.age + 1}시즌 안에 면제를 받지 못하면 입대` : '이번 시즌 뒤 입대'}</div>`);
-      const plan = SIM.weekPlan(G);
-      const bar = (label, v, warn) => `<span class="lab">${label}</span><span class="bar ${warn ? 'warn' : ''}"><i style="width:${Math.round(v)}%"></i></span><span class="v">${Math.round(v)}</span>`;
-      const acts = Object.entries(SIM.ACTIONS).filter(([k, a]) => !a.pro || SIM.isPro(G));
-      const injured = p.injury > 0;
-
       let body = '';
-      if (hubTab === 'week') {
-        body = `
-          <div class="turnhint">이번 턴: ${G.week}~${G.week <= 6 ? 6 : 12}주를 한 번에 진행한다. 큰 경기와 소식이 있을 때만 멈춘다.</div>
-          <div class="plan">${plan.map((x) => `<div class="ln"><span>${x.label}</span>${x.comp === 'cup' && /4강|결승/.test(x.label) ? '<span class="tag">큰 경기</span>' : ''}</div>`).join('')}</div>
-          <div class="acts">${acts.map(([k, a], i) => `<button class="act ${acts.length % 2 && i === acts.length - 1 ? 'wide' : ''}" data-v="${k}" ${injured && ['train', 'focus', 'special', 'setpiece'].includes(k) ? 'disabled' : ''}>
-            <span data-px="icon" data-name="${a.icon}" data-scale="2"></span><span><span class="t">${SIM.actionName(G, k)}</span><span class="d">${a.desc}</span></span></button>`).join('')}</div>
-          ${SIM.isPro(G) ? `<div class="mss">${SIM.nextMilestones(G).slice(0, 3).map((m) => `<div class="msr"><span>${m.label}</span><span class="bar"><i style="width:${Math.round(m.ratio * 100)}%"></i></span><span class="small">${m.v}/${m.n}</span></div>`).join('')}</div>` : ''}
-          ${SIM.canTalk(G) ? '<button class="btn slim talk" data-v="talk"><span class="t">감독 면담</span><span class="d">훈련과 별개. 4주에 한 번</span></button>' : ''}`;
-      } else if (hubTab === 'attrs') body = attrsPanel();
-      else if (hubTab === 'season') body = seasonPanel();
-      else if (hubTab === 'career') body = careerPanel();
+      if (hubTab === 'map') {
+        body = `${mapPanel()}
+          ${SIM.isPro(G) ? `<div class="mss">${SIM.nextMilestones(G).slice(0, 2).map((m) => `<div class="msr"><span>${m.label}</span><span class="bar"><i style="width:${Math.round(m.ratio * 100)}%"></i></span><span class="small">${m.v}/${m.n}</span></div>`).join('')}</div>` : ''}
+          ${SIM.canTalk(G) ? '<button class="btn slim talk" data-v="talk"><span class="t">감독 면담</span><span class="d">칸 진행과 별개. 4주에 한 번</span></button>' : ''}`;
+      } else if (hubTab === 'cards') body = cardsPanel();
+      else if (hubTab === 'attrs') body = attrsPanel();
+      else if (hubTab === 'record') body = seasonPanel() + careerPanel();
       else body = menuPanel();
 
-      render(`${top(`${G.year} 시즌 · ${G.week}주차 / 12`, `${stageLabel(p)} · ${leagueName(p.club)}`)}
-        <div class="card pcard">
-          <div class="spr"><span data-px="player" data-scale="3"></span></div>
-          <div class="info">
-            <div class="name">${esc(p.name)}${p.flags.captain ? ' <span class="cap">C</span>' : ''}</div>
-            <div class="clubline"><span data-px="badge" data-club="${p.club}" data-scale="1"></span><span>${club.name}</span></div>
-            <div class="nums"><span class="ovr">${ovr}</span><span class="kv">등번호<br><b>${p.squadNo}</b></span><span class="kv">${SIM.POS[p.pos]}<br><b>${p.age}세</b></span></div>
-            <div class="bars">${bar('피로', p.fatigue, p.fatigue >= 60)}${bar('신뢰', p.trust)}${bar('인기', p.pop)}</div>
-          </div>
-        </div>
+      render(`${top(`${G.year} 시즌 · ${Math.min(G.week, 12)}주차 / 12`, `${stageLabel(p)} · ${leagueName(p.club)}`)}
+        ${statusCard()}
         ${notices.join('')}
         ${body}
-        <div class="tabs">${[['week', '이번 주'], ['attrs', '능력치'], ['season', '시즌'], ['career', '커리어'], ['menu', '메뉴']].map(([k, l]) => `<button data-v="tab:${k}" class="${hubTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`);
+        <div class="tabs">${[['map', '지도'], ['cards', '카드'], ['attrs', '능력치'], ['record', '기록'], ['menu', '메뉴']].map(([k, l]) => `<button data-v="tab:${k}" class="${hubTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`);
+      if (hubTab === 'map') requestAnimationFrame(drawMapLines);
 
-      const v = await choose();
+      const v = await choose((x) => x !== 'noop');
       if (v.startsWith('tab:')) { hubTab = v.slice(4); continue; }
+      if (v.startsWith('node:')) { Sound.play('click'); return { action: 'node', col: +v.slice(5) }; }
+      if (v.startsWith('eq:')) {
+        const id = v.slice(3);
+        if (p.equip.length >= SIM.slotCount(p)) { toast('칸이 꽉 찼다. 낀 카드를 먼저 눌러 빼자'); continue; }
+        p.equip.push(id); Sound.play('click'); save(); continue;
+      }
+      if (v.startsWith('uneq:')) { const id = v.slice(5); p.equip = p.equip.filter((x) => x !== id); Sound.play('click'); save(); continue; }
+      if (v === 'autoeq') { SIM.autoEquip(p); save(); continue; }
+      if (v.startsWith('pt:')) { SIM.spendPoint(G, v.slice(3)); Sound.play('click'); save(); continue; }
       if (v === 'quit') return { action: 'quit' };
       if (v === 'sound') { Sound.on = settings.sound = !settings.sound; store.set('settings', settings); continue; }
       if (v === 'code') { save(); await codeScreen(true); continue; }
@@ -380,14 +488,180 @@
         if ((await choose()) === 'yes') { await SIM.retireNow(G, io); return { action: 'retired' }; }
         continue;
       }
-      if (v === 'focus') {
-        const k = await focusPicker();
-        if (!k) continue;
-        hubTab = 'week';
-        return { action: 'focus', focus: k };
-      }
-      if (SIM.ACTIONS[v]) { hubTab = 'week'; return { action: v }; }
     }
+  }
+
+  // ── 칸 결과
+  async function nodeScreen(info) {
+    const t = Object.assign({}, turn || {}, { from: info.from, to: info.to, year: info.year, results: info.results, ovr: info.ovr, attrs: info.attrs, club: info.club });
+    if (turn && turn.injuredAt) t.injuredAt = turn.injuredAt;
+    const p = G.p;
+    const extra = [];
+    if (info.camp) extra.push(`훈련 캠프 ${SIM.ATTR_NAMES[info.camp.key]} · 점수 ${Math.round(info.camp.score * 100)} · 성장 ${SIM.campMul(info.camp.score).toFixed(2)}배${info.camp.limit ? ' · <b class="red">한계 돌파</b>' : ''}`);
+    if (info.elite) extra.push(`강적 ${esc(info.elite.opp)}전 ${info.elite.won ? '<b class="red">승리</b>' : '패배'}`);
+    if (info.boss) extra.push(`보스 ${esc(info.boss.opp)} ${info.boss.won ? '<b class="red">격파</b>' : `실패 (남은 체력 ${info.boss.hp})`}`);
+    if (info.limit) extra.push('<b class="red">한계 돌파</b> 잠재력이 조금 올랐다');
+    extra.push(`수입 +${SIM.fmtMoney(info.pay)} · Lv.${p.lv}${p.lv > info.lv ? ` <b class="red">(+${p.lv - info.lv})</b>` : ''}`);
+    await turnScreen(t, { label: SIM.NODE[info.type].name, extra });
+  }
+
+  // ── 상점
+  async function shopScreen() {
+    for (;;) {
+      const p = G.p, items = SIM.shopItems(G);
+      render(`${top('에이전트 사무실', `가진 돈 ${SIM.fmtMoney(p.money)}`)}
+        <div class="paper"><div class="kicker">에이전트</div><h2>뭘 해 줄까?</h2><p>값은 지금 몸값에 맞춰 매긴다. 이번 3주가 지나면 다음 에이전트 칸까지 못 산다.</p></div>
+        ${items.map((it) => `<button class="btn shopit" data-v="buy:${it.key}" ${it.off || p.money < it.price ? 'disabled' : ''}><span class="between"><span class="t">${it.name}</span><span class="price">${SIM.fmtMoney(it.price)}</span></span><span class="d">${it.desc}${it.off ? ' · 이미 있음' : ''}</span></button>`).join('')}
+        ${next('나간다')}`);
+      const v = await choose();
+      if (v === 'next') return null;
+      if (v.startsWith('buy:')) {
+        const ok = await SIM.buy(G, v.slice(4), io);
+        if (ok) { Sound.play('goal'); toast('샀다'); }
+        save();
+      }
+    }
+  }
+
+  // ── 훈련 캠프
+  async function campPickScreen() {
+    const p = G.p;
+    render(`${top('훈련 캠프', '능력치 하나')}
+      <div class="paper"><div class="kicker">3주 집중 훈련</div><h2>무엇을 갈고닦을까</h2><p>고른 능력치가 크게 오른다. 미니게임 점수가 높을수록 더 오르고, 85점이 넘으면 한계를 조금 넘는다.</p></div>
+      ${SIM.attrKeys(p).map((k) => `<button class="btn slim" data-v="${k}"><span class="between"><span class="t">${SIM.ATTR_NAMES[k]}</span><span class="px">${Math.floor(p.attrs[k])}</span></span></button>`).join('')}`);
+    return choose();
+  }
+  async function campScreen(d) {
+    render(`${top('훈련 캠프', SIM.ATTR_NAMES[d.key])}
+      <p class="situ" id="cmsg">불이 들어온 콘을 빨리 누르기. 꺼진 콘을 누르면 감점.</p>
+      <div class="campbar"><i id="ctime"></i></div>
+      <div class="camp">${Array.from({ length: 9 }, (_, i) => `<button class="cone" data-i="${i}"><span data-px="icon" data-name="cone" data-scale="3"></span></button>`).join('')}</div>
+      <div class="kpis"><div><span>성공</span><b id="hit">0</b></div><div><span>놓침</span><b id="miss">0</b></div><div><span>헛손질</span><b id="bad">0</b></div></div>`);
+    const cones = [...$app.querySelectorAll('.cone')];
+    const dur = 8000;
+    let hit = 0, miss = 0, bad = 0, lit = new Map();
+    const tEl = $app.querySelector('#ctime');
+    const upd = () => { $app.querySelector('#hit').textContent = hit; $app.querySelector('#miss').textContent = miss; $app.querySelector('#bad').textContent = bad; };
+    return new Promise((res) => {
+      const t0 = performance.now();
+      let nextAt = 300;
+      $app.onpointerdown = (e) => {
+        const b = e.target.closest('.cone');
+        if (!b) return;
+        const i = +b.dataset.i;
+        if (lit.has(i)) { lit.delete(i); b.classList.remove('lit'); b.classList.add('ok'); setTimeout(() => b.classList.remove('ok'), 160); hit++; Sound.play('kick'); }
+        else { bad++; b.classList.add('no'); setTimeout(() => b.classList.remove('no'), 160); }
+        upd();
+      };
+      const stop = loop((t) => {
+        const el = t;
+        tEl.style.width = `${Math.max(0, 1 - el / dur) * 100}%`;
+        const speed = 1 + el / dur;
+        if (el >= nextAt) {
+          const free = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((i) => !lit.has(i));
+          const i = free[Math.floor(Math.random() * free.length)];
+          lit.set(i, el + 900 / speed);
+          cones[i].classList.add('lit');
+          nextAt = el + (520 + Math.random() * 260) / speed;
+        }
+        lit.forEach((until, i) => { if (el > until) { lit.delete(i); cones[i].classList.remove('lit'); miss++; upd(); } });
+        if (el >= dur) {
+          stop(); $app.onpointerdown = null;
+          const score = Math.max(0, Math.min(1, (hit - bad * 0.5) / Math.max(1, hit + miss) * 1.05));
+          $app.querySelector('#cmsg').textContent = `점수 ${Math.round(score * 100)}. ${score >= 0.85 ? '코치가 박수를 쳤다.' : score >= 0.6 ? '나쁘지 않다.' : '집중이 흐트러졌다.'}`;
+          if (score >= 0.85) celebrate('완벽!', '한계를 넘었다', ['#E0C341', '#F2EBDD', '#2F6B3A'], false);
+          setTimeout(() => res(score), 1300);
+        }
+      });
+    });
+  }
+
+  // ── 카드 고르기
+  async function cardPickScreen(d) {
+    const up = !!d.upgrade;
+    render(`${top(esc(d.title), up ? '강화' : '카드')}
+      <p class="situ">${up ? '강화할 카드를 고른다. 효과가 1.5배가 된다.' : '한 장을 고른다. 이미 가진 카드면 2레벨로 오른다.'}</p>
+      <div class="kpick">${d.choices.map((id, i) => cardHtml(id, { v: `pick:${i}` })).join('')}</div>
+      ${d.skip ? '<button class="btn slim center" data-v="skip">고르지 않는다</button>' : ''}`);
+    if (!up) Sound.play('page');
+    const v = await choose();
+    if (v === 'skip') return -1;
+    const i = +v.slice(5);
+    const id = d.choices[i];
+    if (!up) {
+      const c = SIM.card(id);
+      await celebrate(c.name, `${SIM.RARITY[c.rar]} 카드 획득`, c.rar === 'l' ? ['#E0C341', '#F2EBDD', '#C8352B'] : c.rar === 'r' ? ['#3E6FB0', '#F2EBDD'] : ['#F2EBDD', '#BDB5A6'], c.rar === 'l');
+      if (!G.p.equip.includes(id) && !G.p.cards[id]) setTimeout(() => toast('카드 탭에서 장착할 수 있다'), 50);
+    }
+    return i;
+  }
+
+  // ── 레벨업·포인트
+  async function levelUpScreen(d) {
+    Sound.play('goal');
+    await celebrate(`Lv.${d.lv}`, d.slotUp ? '카드 칸이 하나 늘었다' : '레벨 업! 능력치 포인트 +1', ['#E0C341', '#F2EBDD', '#2F6B3A'], !!d.slotUp);
+  }
+  async function pointsScreen(d) {
+    const p = G.p;
+    render(`${top('능력치 포인트', `${d.pts}개 남음`)}
+      <div class="paper"><div class="kicker">레벨 업</div><h2>어디에 찍을까</h2><p>포인트 하나에 +1. 잠재력보다 한참 높은 능력치는 절반만 오른다.</p></div>
+      ${SIM.attrKeys(p).map((k) => `<button class="btn slim" data-v="${k}"><span class="between"><span class="t">${SIM.ATTR_NAMES[k]}</span><span class="px">${Math.floor(p.attrs[k])} → ${Math.floor(p.attrs[k] + (p.attrs[k] - (p.pot + 4) > 0 ? 0.4 : 1))}</span></span></button>`).join('')}
+      <button class="btn slim center" data-v="later">나중에 찍기</button>`);
+    const v = await choose();
+    return v === 'later' ? null : v;
+  }
+
+  // ── 보스
+  function bossBar(b) {
+    return `<div class="bossbar"><span class="bn">보스</span>${Array.from({ length: b.max }, (_, i) => `<i class="${i < b.hp ? 'on' : ''}"></i>`).join('')}${b.pattern ? `<span class="bp">${esc(b.pattern.name)}</span>` : ''}</div>`;
+  }
+  async function bossIntroScreen(d) {
+    const fx = d.fx, myId = G.season.club;
+    render(`${top('보스전', esc(fx.round))}
+      <div class="boss"><div class="kicker">${esc(fx.boss.who)}</div>
+        <div class="vs"><span data-px="badge" data-club="${myId}" data-scale="4"></span><b>VS</b>${fx.oppId && D.CLUBS[fx.oppId] ? `<span data-px="badge" data-club="${fx.oppId}" data-scale="4"></span>` : `<span class="nat">${esc(fx.opp)}</span>`}</div>
+        <h2>${esc(fx.opp)}</h2>
+        ${bossBar(fx.boss)}
+        <p>장면이 ${d.role === 'start' ? 3 : 2}번 온다. 장면을 성공하면 1칸, 골이면 2칸. 체력을 다 깎으면 이긴다.</p></div>
+      ${next('킥오프')}`);
+    await celebrate('보스전', `${fx.opp}`, ['#C8352B', '#1E1E1E', '#E0C341'], true);
+    await choose();
+  }
+  async function bossHitScreen(d) {
+    if (!d.dmg) return;
+    const b = d.boss;
+    const o = document.createElement('div');
+    o.className = 'bosshit';
+    o.innerHTML = `<div>${bossBar(b)}<b>-${d.dmg}</b>${b.hp <= 0 ? '<div class="ko">격파!</div>' : ''}</div>`;
+    document.body.appendChild(o);
+    $app.classList.add('shake');
+    Sound.play(b.hp <= 0 ? 'goal' : 'kick');
+    await new Promise((r) => setTimeout(r, b.hp <= 0 ? 1400 : 900));
+    $app.classList.remove('shake');
+    o.remove();
+  }
+
+  // ── 실시간 하이라이트
+  async function liveScreen(d) {
+    const fx = d.fx;
+    const oppKit = fx.oppId && D.CLUBS[fx.oppId] ? kitFor(fx.oppId, false) : { primary: '#F2EBDD', secondary: '#1E1E1E', pattern: 'solid', shorts: '#F2EBDD' };
+    const myKit = fx.intl ? { primary: '#C8352B', secondary: '#1E2F5B', pattern: 'solid', shorts: '#1E1E1E' } : kitFor(G.season.club, false);
+    if (fx.intl) oppKit.primary = oppKit.primary === '#C8352B' ? '#F2EBDD' : oppKit.primary;
+    if (oppKit.primary === myKit.primary) oppKit.primary = PX.luma(myKit.primary) > 120 ? '#1E2F5B' : '#F2EBDD';
+    cur = { fx: d.fx, minute: d.minute, score: d.score, pitch: null };
+    render(`${chanceHead(d)}
+      <div class="live"><canvas></canvas><div class="ltimer"><i id="ltime"></i></div></div>
+      <p class="situ" id="lmsg"></p>
+      <div class="lbtns" id="lbtns"></div>
+      <p class="small muted center">${d.kind === 'attack' ? '누르고 있으면 그쪽으로 뛴다 · 동료를 톡 누르면 패스 · 나를 누르면 달라고 부른다' : '누르고 있으면 그쪽으로 뛴다 · 공 가진 상대 앞을 막고 태클'}</p>`);
+    Sound.play('whistle');
+    const root = $app.querySelector('.live').parentElement;
+    const out = await LIVE.run({
+      root, kind: d.kind, scene: d.scene, params: d.params, G, ctx: d.ctx, fx,
+      look: G.p.look, kit: myKit, oppKit, gkKit: { primary: '#E0C341', secondary: '#1E1E1E', pattern: 'solid', shorts: '#1E1E1E' },
+      oppGkKit: { primary: '#5FA046', secondary: '#1E1E1E', pattern: 'solid', shorts: '#1E1E1E' }, attrs: G.p.attrs,
+    });
+    return out;
   }
 
   async function talkScreen() {
@@ -425,9 +699,9 @@
     const p = G.p;
     const rows = SIM.attrKeys(p).map((k) => {
       const v = p.attrs[k];
-      return `<div class="attr"><span class="lab">${SIM.ATTR_NAMES[k]}</span><span class="bar"><i style="width:${v}%"></i></span><span class="n">${Math.floor(v)}</span></div>`;
+      return `<div class="attr"><span class="lab">${SIM.ATTR_NAMES[k]}</span><span class="bar"><i style="width:${v}%"></i></span><span class="n">${Math.floor(v)}</span>${p.pts > 0 ? `<button class="plus" data-v="pt:${k}">+</button>` : ''}</div>`;
     }).join('');
-    return `<h3>능력치</h3>${rows}
+    return `<h3>능력치 ${p.pts > 0 ? `<span class="red small">포인트 ${p.pts}개 · + 눌러 찍기</span>` : ''}</h3>${rows}
       <div class="attr"><span class="lab">멘탈</span><span class="bar"><i style="width:${p.mental}%"></i></span><span class="n">${Math.floor(p.mental)}</span></div>
       <div class="attr"><span class="lab">세트피스</span><span class="bar"><i style="width:${p.sp || 45}%"></i></span><span class="n">${Math.floor(p.sp || 45)}</span></div>
       <p class="small" style="margin-top:6px">${[p.flags.captain && '주장', p.flags.taker && '세트피스 전담 키커'].filter(Boolean).join(' · ') || '맡은 역할 없음'}</p>
@@ -483,11 +757,13 @@
   async function helpScreen() {
     render(`${top('게임 설명')}
       <div class="paper"><p>
-        한 시즌은 12주다. 한 주에 리그 경기를 묶어서 치르고, 컵·대륙 대회·대표팀 경기가 끼어든다.<br><br>
-        <b>출전</b>은 능력치, 감독 신뢰, 피로로 정해진다. 큰 팀 벤치에 앉으면 이름값은 오르지만 성장이 느려진다.<br><br>
-        <b>큰 경기</b>(데뷔전, 빅매치, 4강 이상, 대표팀)에서는 직접 패스·드리블·슛을 고른다. 확률은 보여 주지 않는다. 힌트를 읽자. 영상 분석을 하면 힌트가 하나 더 붙는다.<br><br>
-        <b>병역</b>: 만 27세 시즌이 끝날 때까지 아시안게임 금메달이나 올림픽 메달을 따지 못하면 상무에서 1년 반을 뛴다. 실제 제도는 게임에 맞게 단순화했다.<br><br>
-        <b>등번호</b>: 팀 내 입지가 오르면 9번, 10번 같은 번호를 받는다.
+        <b>시즌 지도</b>: 한 시즌은 4층짜리 지도다. 칸 하나가 3주. 경기, 훈련 캠프, 휴식, 이벤트, 에이전트, 강적 중에서 길을 고르고 마지막 층에서 보스와 붙는다. 바로 위나 대각선 칸으로만 갈 수 있으니 미리 길을 보자.<br><br>
+        <b>카드</b>: 강적과 보스를 이기거나 에이전트에게 사거나 레벨 5마다 얻는다. 장착한 카드만 효과가 있다. 같은 태그 3장이면 세트 효과. 같은 카드를 또 얻으면 1.5배.<br><br>
+        <b>하이라이트</b>: 큰 경기에서는 직접 뛴다. 누르고 있으면 그쪽으로 달리고, 동료를 톡 누르면 패스, 노란 점선 안에서 슛 버튼. 수비 장면은 공 가진 상대 앞을 막고 태클.<br><br>
+        <b>보스전</b>: 체력 3칸. 장면 성공 1칸, 골 2칸. 다 깎으면 이긴다. 이기면 희귀 이상 카드와 한계 돌파.<br><br>
+        <b>레벨</b>: 경기에 나가고 잘하면 경험치가 쌓인다. 레벨마다 능력치 포인트 1개. 레벨 8과 18에 카드 칸이 늘어난다.<br><br>
+        <b>출전</b>은 능력치, 감독 신뢰, 피로로 정해진다. <b>병역</b>은 만 27세 시즌까지 아시안게임 금이나 올림픽 메달이 없으면 상무에서 1년 반.<br><br>
+        <b>아들 모드</b>: 은퇴한 선수가 있으면 그 아들로 새 커리어를 시작할 수 있다. 은퇴할 때 가진 전설 카드는 다음 선수의 시작 카드로 고를 수 있다.
       </p></div>
       <p class="foot">클럽·리그·대회 명칭의 권리는 각 권리자에게 있습니다. 엠블럼 대신 기본 배지를 쓰며, emblems 폴더에 클럽ID.png를 넣으면 개인적으로 바꿔 볼 수 있습니다. 등장 선수는 모두 가상 인물입니다.</p>
       ${next('닫기')}`);
@@ -535,7 +811,8 @@
     const sc = d.score || [0, 0];
     return `${top(esc(fx.round), `vs ${esc(fx.opp)}`)}
       ${fx.tag ? `<span class="tagline">${esc(fx.tag)}</span>` : ''}
-      <div class="scene-top"><span class="min">${d.minute}′</span><span class="score">${esc(myName)} ${sc[0]} : ${sc[1]} ${esc(fx.opp)}</span></div>`;
+      <div class="scene-top"><span class="min">${d.minute}′</span><span class="score">${esc(myName)} ${sc[0]} : ${sc[1]} ${esc(fx.opp)}</span></div>
+      ${fx.boss ? bossBar(fx.boss) : ''}`;
   }
 
   function animatePitch(canvas, from, to, ms = 520) {
@@ -887,7 +1164,8 @@
     render(`${top(trait ? '특성 해금' : '이정표', `${G.year} 시즌`)}
       <div class="unlock ${trait ? 'trait' : 'ms'}"><div class="kicker">${trait ? '새 특성' : '기록 달성'}</div>
         <span data-px="trophy" data-name="${trait ? 'keeper' : 'league'}" data-scale="4"></span>
-        <h2>${esc(d.title)}</h2><p>${esc(d.desc)}</p></div>${next()}`);
+        <h2>${esc(d.title)}</h2><p>${esc(d.desc)}</p>
+        ${d.card ? `<p class="small" style="margin-top:8px">${d.up ? '짝이 되는 카드가 2레벨로 올랐다' : '짝이 되는 전설 카드를 얻었다'}</p><div class="kpick one">${cardHtml(d.card)}</div>` : ''}</div>${next()}`);
     if (trait) await celebrate(d.title, '특성 해금', ['#E0C341', '#F2EBDD', '#C8352B'], false);
     else Sound.play('goal');
     await choose();
@@ -1067,7 +1345,15 @@
 
   // ── 시뮬레이션과 연결
   const io = {
+    live: true,
+    tick() { save(); },
     async ask(type, d) {
+      if (type === 'live') return liveScreen(d);
+      if (type === 'shop') return shopScreen();
+      if (type === 'campPick') return campPickScreen();
+      if (type === 'camp') return campScreen(d);
+      if (type === 'cardPick') return cardPickScreen(d);
+      if (type === 'points') return pointsScreen(d);
       if (type === 'beat') return beatScreen(d);
       if (type === 'shot') return shotScreen(d);
       if (type === 'dive') return diveScreen(d);
@@ -1082,8 +1368,11 @@
         case 'chanceEnd': return chanceEndScreen(d);
         case 'week':
           if (turn) { turn.results.push(...d.results); const inj = d.results.find((r) => r.injured); if (inj) turn.injuredAt = inj.injured; return; }
-          return weekScreen(d);
+          return;
         case 'unlock': return unlockScreen(d);
+        case 'levelUp': return levelUpScreen(d);
+        case 'bossIntro': return bossIntroScreen(d);
+        case 'bossHit': return bossHitScreen(d);
         case 'awaken': return awakenScreen(d);
         case 'signed': return signedScreen(d);
         case 'eventResult': return messageScreen('그 뒤', d.title, esc(d.text));

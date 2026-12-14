@@ -118,11 +118,13 @@
     if (c.tip === 'gkLow') mod += 0.02;
     if (G.p.flags.sharp > 0) mod += 0.03;
     mod += SIM.traitWidth(G, 'shot', s, c.fx);
-    return Object.assign({ to: 'shot', opp: c.opp + 2, attr, width: SIM.sweetWidth(attr, mod - (s.press || 0) * 0.025 + (s.type === 'placed' ? 0.03 : 0) - (s.type === 'power' ? 0.02 : 0)), press: 0 }, s, { tip: c.tip, sniper: SIM.has(G, 'sniper') });
+    const calm = SIM.cardFx(G, 'calm') > 0 ? 0 : 1;
+    return Object.assign({ to: 'shot', opp: c.opp + 2, attr, width: SIM.sweetWidth(attr, mod - (s.press || 0) * 0.025 * calm + (s.type === 'placed' ? 0.03 : 0) - (s.type === 'power' ? 0.02 : 0)), press: 0 }, s, { tip: c.tip, sniper: SIM.has(G, 'sniper') });
   }
+  SIM.shotStep = shotStep;
   // 동료 마무리
   function mateFinish(G, c, conv, text) {
-    if (chance(G, conv)) return { to: 'end', assist: true, text: text || '동료가 그대로 밀어 넣었다. 도움!' };
+    if (chance(G, conv + SIM.cardFx(G, 'mate'))) return { to: 'end', assist: true, text: text || '동료가 그대로 밀어 넣었다. 도움!' };
     return { to: 'end', ok: true, text: pick(G, ['동료의 슛이 골키퍼에게 막혔다. 좋은 패스였다.', '동료의 슛이 살짝 빗나갔다.']) };
   }
   const lost = (G, c, t) => (chance(G, 0.1) ? { to: 'end', conceded: true, text: t + ' 역습으로 실점했다.' } : { to: 'end', lost: true, text: t });
@@ -417,10 +419,11 @@
   };
   SIM.CHAIN_BEATS = B;
 
-  function startBeat(G) {
+  function startBeat(G, fx) {
     const pos = G.p.pos;
     let pool;
-    if (pos === 'GK') pool = STARTS.gk;
+    if (fx && fx.forceDefend && pos !== 'GK') pool = STARTS.defend;
+    else if (pos === 'GK') pool = STARTS.gk;
     else if (pos === 'FW') pool = STARTS.attack;
     else if (pos === 'MF') pool = chance(G, 0.72) ? STARTS.mfAttack : STARTS.defend;
     else pool = chance(G, 0.15) ? STARTS.dfAttack : STARTS.defend;
@@ -433,7 +436,7 @@
   SIM.chanceStart = function (G, fx) {
     const c = ctxFor(G, fx);
     c.atk = fx.oppStr + ri(G, -2, 6);
-    const id = startBeat(G);
+    const id = startBeat(G, fx);
     // 공격 분석 힌트는 공격 장면에서만
     if (/^(g|d)/.test(id) && id !== 'setHeader') c.tip = id.startsWith('d') && chance(G, 0.5) ? 'leftWeak' : null;
     return { c, id };
@@ -496,11 +499,62 @@
     return (end.goal || end.assist || end.teamGoal ? 1 : 0) - (end.conceded ? 1 : 0);
   };
 
+  // ── 실시간 하이라이트 (화면 쪽 물리와 AI는 js/ui/live.js). 여기는 숫자와 판정만
+  const LIVE_ATK = { counter1: 'counter', second1: 'second', cross1: 'cross', wing1: 'wing', oneOnOne: 'oneOnOne', press1: 'press' };
+  const LIVE_DEF = { d1v1: 'd1v1', dCross: 'dCross', dThrough: 'dThrough', dShot: 'dShot' };
+  SIM.liveKind = (id) => (LIVE_ATK[id] ? 'attack' : LIVE_DEF[id] ? 'defend' : null);
+  SIM.liveParams = function (G, c) {
+    const a = A(G.p), atk = c.atk;
+    return {
+      mySpd: (20 + a.spd * 0.18) * (1 + SIM.cardFx(G, 'liveSpd')),
+      oppSpd: 15 + atk * 0.15,
+      resist: clamp(0.7 + ((a.dri || 50) - atk) / 80, 0.35, 1.4) * (1 + SIM.cardFx(G, 'liveRes')),
+      tackleWin: clamp(sig((atk - ((a.dri || 50) + a.phy) / 2) / 10 - 0.4), 0.12, 0.6),
+      interceptR: clamp(4.5 + (atk - (a.pas || 50)) / 8, 2.4, 7) * Math.max(0.35, 1 - SIM.cardFx(G, 'livePass')),
+      shootRange: 46 + SIM.cardFx(G, 'liveRange'),
+      nutmeg: SIM.cardFx(G, 'liveNut') > 0,
+      readR: 3 + SIM.cardFx(G, 'liveRead') * 6 + ((a.def || 50) - atk) / 20,
+      reach: 5.5 + ((a.def || 50) - 50) / 25,
+    };
+  };
+  SIM.liveMateShot = function (G, c, o) {
+    const conv = clamp(0.3 + (o.near ? 0.12 : 0) - (o.press || 0) * 0.08 + (A(G.p).pas - c.atk) / 200 + SIM.cardFx(G, 'mate'), 0.08, 0.7);
+    if (chance(G, conv)) return o.fromMe ? { to: 'end', assist: true, text: '동료가 마무리했다. 도움!' } : { to: 'end', teamGoal: true, text: '동료가 마무리했다. 골!' };
+    return { to: 'end', ok: true, text: pick(G, ['동료의 슛이 골키퍼에게 막혔다.', '동료의 슛이 살짝 빗나갔다.']) };
+  };
+  SIM.liveLost = (G, c, text) => lost(G, c, text || '공을 뺏겼다.');
+  SIM.liveOppShot = function (G, c, o) {
+    if (o.blocked && chance(G, 0.6)) return { to: 'end', defended: true, big: true, text: '몸을 던져 슛을 막았다.' };
+    const q = clamp(0.32 + (c.atk - 60) / 80 + (o.near ? 0.15 : 0) - (o.press || 0) * 0.1, 0.1, 0.7);
+    if (chance(G, q)) return { to: 'end', conceded: true, text: '슛이 그물을 흔들었다. 실점.' };
+    return { to: 'end', defended: true, text: pick(G, ['골키퍼가 막아 냈다.', '슛이 골대를 벗어났다.']) };
+  };
+  SIM.liveTackleSpec = function (G, c, inBox) {
+    const a = A(G.p);
+    const k = { inBox: !!inBox };
+    return Object.assign({ to: 'tackle', attr: a.def, atk: c.atk, width: SIM.sweetWidth(a.def, (G.p.flags.sharp > 0 ? 0.03 : 0) + SIM.traitWidth(G, 'tackle', k, c.fx)) }, k);
+  };
+
   // 기회 하나를 화면과 주고받으며 끝까지 돌린다
   SIM.runChance = async function (G, fx, res, minute, io) {
     const st = SIM.chanceStart(G, fx);
     const c = st.c;
     let id = st.id, lead = null, prevPitch = null, end = null, mini = null;
+    if (io.live && SIM.liveKind(id) && G.p.pos !== 'GK') {
+      const kind = SIM.liveKind(id);
+      const out = await io.ask('live', { kind, scene: LIVE_ATK[id] || LIVE_DEF[id], fx, minute, ctx: c, params: SIM.liveParams(G, c) });
+      if (out && out.shot) {
+        const r = shotStep(G, c, out.shot);
+        const input = await io.ask('shot', { spec: r, fx, minute, lead: out.lead || '', pitch: null, hints: [] });
+        ({ end, mini } = SIM.chanceMini(G, r, input));
+      } else if (out && out.tackle !== undefined) {
+        const r = SIM.liveTackleSpec(G, c, out.inBox);
+        ({ end, mini } = SIM.chanceMini(G, r, { timing: out.tackle }));
+      } else end = (out && out.end) || { ok: true, small: true, text: '공격이 흐지부지 끝났다.' };
+      SIM.chanceApply(G, res, end, mini);
+      await io.show('chanceEnd', { end, mini, fx, minute });
+      return end;
+    }
     for (let step = 0; step < 5 && !end; step++) {
       const b = B[id](G, c);
       const choice = await io.ask('beat', { beat: b, id, lead, prevPitch, fx, minute, step, ctx: c });

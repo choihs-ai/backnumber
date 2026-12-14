@@ -1,7 +1,7 @@
 // 테스트 도구 공통: 시뮬레이션 파일을 읽고, 화면 대신 대답해 주는 봇을 만든다.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..');
-const FILES = ['data/clubs.js', 'data/names.js', 'data/events.js', 'data/events2.js', 'js/sim/core.js', 'js/sim/match.js', 'js/sim/chains.js', 'js/sim/season.js', 'js/sim/events.js', 'js/sim/legacy.js'];
+const FILES = ['data/clubs.js', 'data/names.js', 'data/events.js', 'data/events2.js', 'js/sim/core.js', 'js/sim/match.js', 'js/sim/chains.js', 'js/sim/season.js', 'js/sim/events.js', 'js/sim/legacy.js', 'js/sim/cards.js', 'js/sim/map.js'];
 FILES.forEach((f) => vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f }));
 const SIM = globalThis.SIM, D = globalThis.DATA;
 
@@ -70,11 +70,56 @@ function makeIO(G0, opts = {}) {
       if (t === 'event' || t === 'negotiate') return Math.floor(SIM.rnd(G) * d.choices.length);
       if (t === 'offers') return opts.offer ? opts.offer(G, d.offers, d) : Math.floor(SIM.rnd(G) * d.offers.length);
       if (t === 'choice') return opts.choice ? opts.choice(G, d) : Math.floor(SIM.rnd(G) * d.choices.length);
+      // v0.6
+      if (t === 'cardPick') {
+        if (!d.choices.length) return -1;
+        const rank = (id) => ({ c: 1, r: 2, l: 3 })[SIM.card(id).rar] + (G.p.cards[id] ? 0.5 : 0);
+        const i = opts.cards === 'random' ? Math.floor(SIM.rnd(G) * d.choices.length) : d.choices.indexOf(d.choices.slice().sort((a, b) => rank(b) - rank(a))[0]);
+        setTimeout(() => {}, 0);
+        G.__equip = true;
+        return i;
+      }
+      if (t === 'points') {
+        if (opts.points === 'random') return SIM.pick(G, SIM.attrKeys(G.p));
+        const keys = SIM.mainAttrs(G.p.pos).filter((k) => SIM.attrKeys(G.p).includes(k));
+        return keys.find((k) => G.p.attrs[k] < G.p.pot + 4) || keys[0];
+      }
+      if (t === 'campPick') return opts.camp === 'random' ? SIM.pick(G, SIM.attrKeys(G.p)) : SIM.mainAttrs(G.p.pos)[SIM.rnd(G) < 0.6 ? 0 : 1];
+      if (t === 'camp') return opts.camp === 'random' ? SIM.rnd(G) : Math.min(1, Math.max(0, 0.7 + SIM.gauss(G) * 0.15));
+      if (t === 'shop') {
+        if (opts.shop === 'none') return null;
+        for (let k = 0; k < 3; k++) {
+          const items = SIM.shopItems(G).filter((x) => !x.off && x.price <= G.p.money);
+          const pref = opts.shop === 'random' ? SIM.pick(G, items.concat([null])) : ['trainer', 'rare', 'pack', 'upgrade', 'physio'].map((key) => items.find((x) => x.key === key)).find(Boolean);
+          if (!pref) break;
+          await SIM.buy(G, pref.key, this);
+        }
+        SIM.autoEquip(G.p);
+        return null;
+      }
       return 0;
     },
-    async show() {},
+    async show(t) { if (t === 'levelUp' || t === 'unlock') SIM.autoEquip(G.p); },
     rebind(g) { G = g; },
   };
 }
 
-module.exports = { SIM, D, makeIO, clone, miniInput, rollout };
+// 지도 칸 고르기. smart: 캠프·강적·에이전트를 좋아하고 지치면 휴식
+function pickNode(G, mode = 'smart') {
+  const S = G.season, row = S.map.at + 1;
+  const cols = S.map.rows[row].map((t, i) => i).filter((i) => SIM.reachable(S.map, row, i));
+  if (mode === 'random') return SIM.pick(G, cols);
+  if (mode === 'match') return cols.find((i) => S.map.rows[row][i] === 'match') ?? cols[0];
+  const p = G.p;
+  const score = (t) => ({ camp: 3, elite: 2.6, shop: p.money > SIM.rowPay(G) * 3 ? 2.8 : 0.5, match: 1.5, event: 1.2, rest: p.fatigue > 55 || p.injury ? 4 : 0.2, boss: 9 })[t];
+  return cols.sort((a, b) => score(S.map.rows[row][b]) - score(S.map.rows[row][a]))[0];
+}
+async function playSeasonRow(G, io, mode) {
+  if (G.phase === 'week') {
+    const col = pickNode(G, mode);
+    await SIM.runNode(G, col, io);
+    SIM.autoEquip(G.p);
+  } else await SIM.endSeason(G, io);
+}
+
+module.exports = { SIM, D, makeIO, clone, miniInput, rollout, pickNode, playSeasonRow };

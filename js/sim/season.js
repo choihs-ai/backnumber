@@ -75,6 +75,8 @@
       prevNo: p.squadNo,
     });
     p.flags.newClub = false;
+    SIM.ensureCards(p);
+    S.map = SIM.makeMap(G);
     if (p.flags.guarantee) { S.spot -= 4; p.flags.guarantee = false; }
     assignNumber(G);
     return S;
@@ -128,6 +130,20 @@
       if (race && i === lg.perWeek - 1) { fx.important = true; fx.tag = '우승 경쟁'; }
       out.push(fx);
     }
+    // 지도 칸: 강적은 이번 층 첫 리그 경기, 보스는 시즌 마지막 주 마지막 리그 경기
+    if (S.eliteLeft > 0 && out.length && !p.military) {
+      const strong = pool.slice().sort((a, b) => b.str - a.str).slice(0, 3);
+      const o = pick(G, strong);
+      Object.assign(out[0], { opp: o.name, oppId: o.id, oppStr: Math.max(o.str, club.str + 1) + 2 + gauss(G), important: true, tag: '강적' });
+      S.eliteLeft = 0;
+    }
+    if (S.bossLeft > 0 && w === WEEKS && out.length && !p.military) {
+      const b = SIM.bossFor(G);
+      if (b) {
+        Object.assign(out[out.length - 1], { opp: b.name, oppId: b.id, oppStr: b.str + 3 + gauss(G), important: true, tag: '보스전', boss: { hp: 3, max: 3, who: b.who }, home: true });
+        S.bossLeft = 0;
+      }
+    }
     const cw = CUP_WEEKS[cupKey(club)];
     if (cw[w] && S.cup.alive) {
       const round = cw[w];
@@ -135,7 +151,7 @@
       const lift = { '16강': 0, '8강': 2, '4강': 3, '결승': 4 }[round];
       const o = SIM.weighted(G, cpool, (c) => Math.exp((c.str - myStr + lift) / 4));
       out.push({ comp: 'cup', opp: o.name, oppId: o.id, oppStr: o.str + gauss(G), myStr, home: chance(G, 0.5), round: `${lg.cup} ${round}`, ko: true, final: round === '결승',
-        important: round === '4강' || round === '결승', tag: round === '결승' ? '결승' : round === '4강' ? '4강' : undefined });
+        important: round === '4강' || round === '결승', tag: round === '결승' ? '결승' : round === '4강' ? '4강' : undefined, boss: round === '결승' ? { hp: 3, max: 3, who: '결승 상대' } : undefined });
     }
     if (S.cont && S.cont.alive && CONT_WEEKS[w]) {
       const st = CONT_WEEKS[w];
@@ -144,7 +160,7 @@
         const o = SIM.weighted(G, contPool(club), (c) => Math.exp((c.str - myStr + (isGroup ? -2 : 3)) / 4));
         const name = D.CONTINENTAL[lg.cont].short;
         out.push({ comp: 'cont', opp: o.name, oppId: o.id, oppStr: o.str + gauss(G), myStr, home: chance(G, 0.5), round: `${name} ${st}`, ko: !isGroup, final: st === '결승',
-          important: st === '4강' || st === '결승', tag: !isGroup ? `${name} ${st}` : undefined });
+          important: st === '4강' || st === '결승', tag: !isGroup ? `${name} ${st}` : undefined, boss: st === '결승' ? { hp: 3, max: 3, who: '결승 상대' } : undefined });
       }
     }
     if (S.called && INTL_WINDOWS.includes(w)) {
@@ -200,7 +216,9 @@
     const techC = age <= 19 ? 0.9 : age <= 23 ? 0.8 : age <= 27 ? 0.55 : age <= 30 ? 0.4 : age <= 32 ? 0.2 : 0.05;
     const exp = Math.min(3, ((p.stats && p.stats.bigGames) || 0) / 15);
     const gap = clamp((p.pot + p.work + exp - ovr) / 20, 0.1, 1);
-    const base = 0.4 * gap * (1 + 0.5 * minsRatio);
+    const S = G.season;
+    // 레벨업 포인트로 직접 찍는 몫만큼 자동 성장은 줄였다
+    const base = 0.4 * 0.7 * gap * (1 + 0.5 * minsRatio) * (S && S.trainer ? 1.15 : 1) * (action === 'focus' && S && S.campMul ? S.campMul : 1);
     const w = SIM.WEIGHTS[p.pos];
     const keys = SIM.attrKeys(p);
     let gains = {};
@@ -214,7 +232,7 @@
       // 경기만 뛰어도 조금은 큰다
       m += 0.25 * minsRatio;
       const ageC = PHYS.includes(k) ? physC : techC;
-      const g = base * ageC * m * (0.85 + 0.3 * SIM.rnd(G));
+      const g = base * ageC * m * SIM.cardGrow(G, k) * (0.85 + 0.3 * SIM.rnd(G));
       if (g > 0) { SIM.addAttr(p, k, g); gains[k] = g; }
     });
     return gains;
@@ -224,7 +242,7 @@
   function decline(G) {
     const p = G.p;
     if (p.age < 30) return;
-    const care = (p.flags.bodyCare ? 0.75 : 1) * (SIM.has(G, 'late_bloomer') ? 0.7 : 1);
+    const care = (p.flags.bodyCare ? 0.75 : 1) * (SIM.has(G, 'late_bloomer') ? 0.7 : 1) * Math.max(0.3, 1 - SIM.cardFx(G, 'decline'));
     SIM.attrKeys(p).forEach((k) => {
       if (PHYS.includes(k)) SIM.addAttr(p, k, -(1.2 + SIM.rnd(G) * 1.4) * (p.age >= 33 ? 1.6 : 1) * care);
       else if (p.age >= 33) SIM.addAttr(p, k, -(0.3 + SIM.rnd(G) * 0.8) * (p.age >= 35 ? 1.6 : 1) * care);
@@ -285,7 +303,7 @@
         if (fx.youth) p.intl.youthCaps++; else { p.intl.caps++; S.intl.caps++; }
         p.intl.goals += fx.youth ? 0 : res.goals;
         S.intl.goals += fx.youth ? 0 : res.goals;
-        p.pop += res.goals * 3 + (res.rating >= 7.5 ? 1 : 0);
+        p.pop += (res.goals * 3 + (res.rating >= 7.5 ? 1 : 0)) * (1 + SIM.cardFx(G, 'pop'));
       }
     } else if (played) {
       S.apps++; if (res.role === 'start') S.starts++;
@@ -297,7 +315,7 @@
       const base = SIM.club(S.club).str;
       if (res.rating >= 7.2) S.spot = Math.max(base - 6, S.spot - 0.4);
       else if (res.rating <= 6.0 && res.role === 'start') S.spot = Math.min(base + 5, S.spot + 0.3);
-      p.pop += res.goals * (0.3 + lgLevel) + (res.rating >= 8 ? 1 : 0);
+      p.pop += (res.goals * (0.3 + lgLevel) + (res.rating >= 8 ? 1 : 0)) * (1 + SIM.cardFx(G, 'pop'));
     }
     if (played) {
       S.sceneN += res.sceneN; S.sceneOk += res.sceneOk;
@@ -305,9 +323,10 @@
       if (res.goals && (fx.ko || fx.final)) SIM.stat(G, 'koGoals', res.goals);
       if (res.goals && fx.comp === 'tour' && fx.ko) SIM.stat(G, 'intlKoGoals', res.goals);
       if (res.goals && p.flags.bigInjury) { SIM.stat(G, 'bigInjuryComeback'); p.flags.bigInjury = false; }
-      p.fatigue = clamp(p.fatigue + (res.role === 'start' ? 3 : 1), 0, 100);
+      p.fatigue = clamp(p.fatigue + (res.role === 'start' ? 3 : 1) * Math.max(0.3, 1 - SIM.cardFx(G, 'fat')), 0, 100);
+      SIM.gainXp(G, SIM.matchXp(G, res));
       if (SIM.isPro(G) && !fx.intl) p.debut = true;
-      const risk = (0.005 + Math.max(0, p.fatigue - 55) * 0.0012) * (SIM.has(G, 'iron') ? 0.6 : 1);
+      const risk = (0.005 + Math.max(0, p.fatigue - 55) * 0.0012) * (SIM.has(G, 'iron') ? 0.6 : 1) * Math.max(0.2, 1 - SIM.cardFx(G, 'inj')) * (S.physio ? 0.6 : 1);
       if (chance(G, risk)) {
         const wks = chance(G, 0.8) ? ri(G, 1, 3) : ri(G, 4, 8);
         p.injury = Math.max(p.injury, wks + 1);
@@ -319,7 +338,7 @@
     }
     // 승부차기
     if (fx.ko && res.gm === res.go) {
-      res.pens = chance(G, sig((fx.myStr - fx.oppStr) / 10)) ? 'W' : 'L';
+      res.pens = chance(G, clamp(sig((fx.myStr - fx.oppStr) / 10) + (res.mins && p.pos === 'GK' ? SIM.cardFx(G, 'shootout') : 0), 0.05, 0.95)) ? 'W' : 'L';
     }
     const won = res.gm > res.go || res.pens === 'W';
     if (fx.comp === 'league') {
@@ -353,11 +372,11 @@
     if (p.injury > 0 && ['train', 'focus', 'special', 'setpiece'].includes(action)) action = 'rest';
     if (action === 'sns' && !SIM.isPro(G)) action = 'train';
     const fatigueBefore = p.fatigue;
-    p.fatigue = clamp(p.fatigue + FATIGUE[action], 0, 100);
+    p.fatigue = clamp(p.fatigue + (FATIGUE[action] > 0 ? FATIGUE[action] * Math.max(0.3, 1 - SIM.cardFx(G, 'fat')) : FATIGUE[action]), 0, 100);
     if (action === 'video') { p.mental = clamp(p.mental + 1.5, 0, 99); p.flags.videoBonus = 2; }
     if (action === 'mental') p.mental = clamp(p.mental + 2.6, 0, 99);
     if (action === 'special') p.flags.sharp = 2;
-    if (action === 'setpiece') p.sp = clamp((p.sp || 45) + 1.6 * (p.age <= 27 ? 1 : 0.6) * (0.8 + 0.4 * SIM.rnd(G)), 1, 99);
+    if (action === 'setpiece') p.sp = clamp((p.sp || 45) + 1.6 * (p.age <= 27 ? 1 : 0.6) * (0.8 + 0.4 * SIM.rnd(G)) * (1 + SIM.cardFx(G, 'sp')), 1, 99);
     if (action === 'sns') { p.pop += 3; if (chance(G, 0.1)) p.flags.pendingControversy = true; }
 
     // 대표팀 소집 (A매치 주간)
@@ -386,6 +405,7 @@
       const res = await SIM.playMatch(G, fx, role, io);
       record(G, res);
       results.push(res);
+      if (S.rowResults) S.rowResults.push(res);
       if (!fx.intl) { mins += res.mins; possible += 90; }
       await SIM.maybeAwaken(G, res, io);
     }
@@ -397,7 +417,8 @@
 
     p.fatigue = clamp(p.fatigue - 12, 0, 100);
     p.trust += ((p.flags.captain ? 62 : SIM.has(G, 'one_club') || SIM.has(G, 'leader') ? 58 : 50) - p.trust) * 0.03;
-    if (p.injury > 0) p.injury = Math.max(0, p.injury - (action === 'rest' ? 2 : action === 'recovery' ? (chance(G, 0.5) ? 2 : 1) : 1));
+    p.trust = clamp(p.trust + SIM.cardFx(G, 'trust'), 0, 100);
+    if (p.injury > 0) p.injury = Math.max(0, p.injury - (action === 'rest' || S.node === 'rest' ? 2 : action === 'recovery' ? (chance(G, 0.5) ? 2 : 1) : 1));
     if (p.flags.sharp > 0) p.flags.sharp--;
     p.pop = clamp(p.pop * 0.985, SIM.has(G, 'hero') ? 40 : 0, 100);
 
@@ -470,7 +491,7 @@
 
   SIM.makeOffers = function (G, when) {
     const p = G.p, cur = SIM.club(p.club);
-    const value = playerValue(G) + (p.flags.agent ? 1.5 : 0);
+    const value = playerValue(G) + (p.flags.agent ? 1.5 : 0) + (p.flags.agentPaid ? 1 : 0);
     const avg = SIM.avg(G.season.ratings) || 0;
     const minsRatio = G.season.mins / Math.max(1, G.week * 90 * SIM.league(p.club).perWeek);
     if (when === 'winter' && (G.season.firstMatch !== false && p.flags.joinedYear === G.year)) return [];
@@ -479,7 +500,7 @@
       && value >= c.str - 2.5 && value <= c.str + 14);
     const scored = pool.map((c) => ({ c, s: c.rep + gauss(G) * 10 + (value - c.str) * 1.5 })).sort((a, b) => b.s - a.s);
     const hot = avg >= 7.1 || value >= cur.str + 3;
-    const n = (when === 'winter' ? ri(G, 1, 2) : hot ? ri(G, 2, 4) : ri(G, 0, 2)) + (p.flags.wantMove ? 1 : 0) + (SIM.has(G, 'journeyman') ? 1 : 0);
+    const n = (when === 'winter' ? ri(G, 1, 2) : hot ? ri(G, 2, 4) : ri(G, 0, 2)) + (p.flags.wantMove ? 1 : 0) + (SIM.has(G, 'journeyman') ? 1 : 0) + Math.round(SIM.cardFx(G, 'offer')) + (p.flags.agentPaid ? 1 : 0);
     const out = [], leagues = {};
     for (const { c } of scored) {
       if (out.length >= n) break;
@@ -505,6 +526,7 @@
     }
     p.flags.wantLoan = false;
     if (when === 'summer') p.flags.wantMove = false;
+    p.flags.agentPaid = false;
     return out;
   };
 
@@ -696,6 +718,7 @@
       used.add(fx.opp);
       fx.myStr = kStr; fx.youth = !!t.youth; fx.tag = important ? `${t.name} ${round}` : undefined; fx.ko = round !== '조별리그';
       fx.final = round === '결승';
+      if (fx.final) fx.boss = { hp: 3, max: 3, who: '결승 상대' };
       const role = SIM.selectRole(G, kStr + (t.team === 'A' ? 1 : -1), 55);
       const res = await SIM.playMatch(G, fx, role, io);
       record(G, res);
@@ -813,6 +836,7 @@
       apps: sum('apps'), goals: sum('goals'), assists: sum('assists'), caps: p.intl.caps, intlGoals: p.intl.goals,
       clubs, trophies: p.trophies.length, trophyList: p.trophies.slice(-12), awards: p.awards.length, ballonBest: best,
       ballonWins: p.ballon.filter((b) => b.rank === 1).length, exempt: p.exempt, license: !!p.flags.license, captain: !!p.flags.captain,
+      cards: Object.keys(p.cards || {}), lv: p.lv || 1, earned: p.earned || 0,
       traits: Object.keys(p.traits || {}).length, retiredNo: SIM.has(G, 'one_club') ? { club: SIM.club(p.club).name, no: p.squadNo } : null, peak: Math.max(...p.career.map((c) => c.ovr)),
     };
     await io.show('retire', G.hall);

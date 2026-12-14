@@ -25,15 +25,16 @@
     let my = fx.myStr;
     if (role === 'start') my += (ovr - my) * 0.15;
     if (role === 'start' && SIM.has && SIM.has(G, 'leader')) my += 1;
+    if (role === 'start') my += SIM.cardFx(G, 'team');
     const homeMul = fx.home ? 1.1 : 0.92;
     // 한 시즌에 장면이 너무 많으면 지친다: 결승·데뷔전·대표팀 대회는 늘, 나머지는 시즌 예산 안에서만
     const S = G.season;
-    const must = fx.final || fx.tag === '데뷔전' || fx.comp === 'tour';
+    const must = fx.final || fx.tag === '데뷔전' || fx.comp === 'tour' || !!fx.boss;
     if (S && S.sceneBudget === undefined) S.sceneBudget = 2;
     // 장면 예산은 '기회' 개수 기준. 결승·데뷔전·대표팀 대회는 예산과 별개
     let nScenes = 0;
     if (fx.important && onPitch) {
-      const want = role === 'start' && fx.comp !== 'tour' && fx.tag !== '데뷔전' ? 2 : 1;
+      const want = fx.boss ? (role === 'start' ? 3 : 2) : role === 'start' && fx.comp !== 'tour' && fx.tag !== '데뷔전' ? 2 : 1;
       nScenes = must ? want : Math.min(want, S ? S.sceneBudget : 0);
       if (!must && S) S.sceneBudget -= nScenes;
     }
@@ -63,6 +64,7 @@
     }
 
     if (scenes) {
+      if (fx.boss && io.show) await io.show('bossIntro', { fx, role });
       const mins = [];
       for (let i = 0; i < nScenes; i++) mins.push(role === 'sub' ? ri(G, 75, 90) : ri(G, 8, 88));
       mins.sort((a, b) => a - b);
@@ -70,11 +72,35 @@
       for (const m of mins) {
         // 장면 시점의 점수: 자동 점수를 시간 비율로 나누고, 앞선 장면 결과를 더한다
         const shown = { gm: Math.round(base[0] * m / 90) + (res.gm - base[0]), go: Math.round(base[1] * m / 90) + (res.go - base[1]) };
-        await SIM.runChance(G, fx, res, m, { ask: (t, d) => io.ask(t, Object.assign(d, { score: [shown.gm, shown.go] })), show: io.show });
+        let pat = null;
+        if (fx.boss && fx.boss.hp > 0) {
+          pat = pick(G, SIM.BOSS_PATTERNS.filter((x) => x.key !== 'counter' || p.pos !== 'FW'));
+          fx.boss.pattern = pat;
+          if (pat.key === 'block' || pat.key === 'star') fx.oppStr += pat.key === 'block' ? 3 : 2;
+          if (S) S.bossMod = pat.key === 'press' ? -0.02 : pat.key === 'star' ? -0.01 : 0;
+          if (pat.key === 'counter') fx.forceDefend = true;
+        }
+        const end = await SIM.runChance(G, fx, res, m, { ask: (t, d) => io.ask(t, Object.assign(d, { score: [shown.gm, shown.go] })), show: io.show, live: io.live });
+        if (pat) {
+          if (pat.key === 'block') fx.oppStr -= 3;
+          if (pat.key === 'star') fx.oppStr -= 2;
+          if (S) S.bossMod = 0;
+          fx.forceDefend = false;
+          const ok = end.goal || end.assist || end.teamGoal ? 2 : end.saved || end.defended || (end.ok && !end.small) ? 1 : end.ok ? 1 : 0;
+          const dmg = ok ? ok + Math.round(SIM.cardFx(G, 'bossDmg')) : 0;
+          fx.boss.hp = Math.max(0, fx.boss.hp - dmg);
+          fx.boss.lastDmg = dmg;
+          if (io.show) await io.show('bossHit', { boss: fx.boss, dmg, fx });
+        }
       }
+      // 보스 체력을 다 깎으면 그 경기는 이긴다
+      if (fx.boss && fx.boss.hp <= 0 && res.gm <= res.go) { res.gm = res.go + 1; res.notes.push('bossKO'); }
       if (p.flags.videoBonus > 0) p.flags.videoBonus--;
     }
     res.rating = SIM.rate(G, res);
+    if (res.rating) {
+      res.rating = Math.round(Math.min(10, res.rating + SIM.cardFx(G, 'rate') + (fx.important ? SIM.cardFx(G, 'rateBig') : 0)) * 10) / 10;
+    }
     res.result = res.gm > res.go ? 'W' : res.gm < res.go ? 'L' : 'D';
     return res;
   };
