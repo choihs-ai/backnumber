@@ -71,6 +71,31 @@
   };
 
   SIM.club = (id) => D.CLUBS[id];
+
+  // 플레이어가 지은 학교 이름. 세이브마다 다르니 불러올 때마다 기본값으로 되돌린 뒤 덮어쓴다.
+  const CHO = 'GGNDDRMBBSSOJJCKTPH';
+  const VOW = { 0: 'A', 1: 'A', 2: 'Y', 3: 'Y', 4: 'E', 5: 'E', 6: 'Y', 7: 'Y', 8: 'O', 9: 'W', 10: 'W', 11: 'O', 12: 'Y', 13: 'U', 14: 'W', 15: 'W', 16: 'W', 17: 'Y', 18: 'E', 19: 'U', 20: 'I' };
+  SIM.shortFor = function (name) {
+    const tech = /공고$|공업고/.test(name);
+    const stem = name.replace(/(공업고등학교|고등학교|공고|고)$/, '') || name;
+    let out = '';
+    for (const ch of stem) {
+      const c = ch.charCodeAt(0);
+      if (c >= 0xAC00 && c <= 0xD7A3) {
+        const i = Math.floor((c - 0xAC00) / 588), v = Math.floor(((c - 0xAC00) % 588) / 28);
+        out += i === 11 ? VOW[v] : CHO[i];
+      } else if (/[A-Za-z0-9]/.test(ch)) out += ch.toUpperCase();
+      if (out.length === 2) break;
+    }
+    return (out + 'XX').slice(0, 2) + (tech ? 'T' : 'G');
+  };
+  SIM.applyNames = function (G) {
+    D.SCHOOLS.forEach(([id, name, short]) => { D.CLUBS[id].name = name; D.CLUBS[id].short = short; });
+    if (G && G.schoolName && D.CLUBS[G.schoolId]) {
+      D.CLUBS[G.schoolId].name = G.schoolName;
+      D.CLUBS[G.schoolId].short = SIM.shortFor(G.schoolName);
+    }
+  };
   SIM.league = (id) => D.LEAGUES[D.CLUBS[id].league];
 
   SIM.workComment = function (p) {
@@ -103,7 +128,10 @@
       const w = SIM.WEIGHTS[pos];
       SIM.FIELD_ATTRS.forEach((k) => (attrs[k] = Math.round(40 + w[k] * 40 + SIM.ri(G, -3, 5))));
     }
-    const school = SIM.pick(G, D.SCHOOLS)[0];
+    const school = D.CLUBS[opts.school] && D.CLUBS[opts.school].league === 'school' ? opts.school : SIM.pick(G, D.SCHOOLS)[0];
+    const schoolName = (opts.schoolName || '').replace(/[<>&"'`\\]/g, '').trim().slice(0, 10);
+    if (schoolName) { G.schoolId = school; G.schoolName = schoolName; }
+    SIM.applyNames(G);
     let rivalSchool;
     do { rivalSchool = SIM.pick(G, D.SCHOOLS)[0]; } while (rivalSchool === school);
 

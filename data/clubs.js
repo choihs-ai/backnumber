@@ -145,13 +145,14 @@
   });
 
   // 진로용 가상 팀 (고교·대학·K3). 실제 학교·팀 이름이 아니다.
+  // 흔한 학교 이름은 실제 학교와 겹치기 쉬워서 일부러 낯선 이름을 쓴다. 플레이어가 직접 바꿀 수 있다.
   D.SCHOOLS = [
-    ['s_hanbit', '한빛고', 'HBT', '#1F4E9C', '#F2EBDD'],
-    ['s_daeseong', '대성고', 'DSG', '#C8352B', '#F2EBDD'],
-    ['s_cheongun', '청운고', 'CWG', '#2F6B3A', '#F2EBDD'],
-    ['s_seorin', '서린공고', 'SRT', '#1E1E1E', '#E9B92E'],
-    ['s_dongbaek', '동백고', 'DBG', '#8E1B2E', '#F2EBDD'],
-    ['s_haeam', '해암고', 'HAG', '#4FA3D9', '#1E2F5B'],
+    ['s_hanbit', '푸른마루고', 'PMG', '#1F4E9C', '#F2EBDD'],
+    ['s_daeseong', '솔바람고', 'SBG', '#C8352B', '#F2EBDD'],
+    ['s_cheongun', '은물결고', 'EMG', '#2F6B3A', '#F2EBDD'],
+    ['s_seorin', '별나루공고', 'BNT', '#1E1E1E', '#E9B92E'],
+    ['s_dongbaek', '단풍재고', 'DPG', '#8E1B2E', '#F2EBDD'],
+    ['s_haeam', '갈매기고', 'GMG', '#4FA3D9', '#1E2F5B'],
   ];
   D.SCHOOLS.forEach(([id, name, short, c1, c2]) => {
     D.CLUBS[id] = { id, name, short, league: 'school', str: 55, rep: 5, colors: [c1, c2], pattern: 'solid', badge: 'band', fake: true };

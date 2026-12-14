@@ -141,7 +141,7 @@
     render(`${top(mode === 'new' ? '새 커리어 · 저장 칸 고르기' : '이어하기')}
       ${s.map((g, i) => {
         if (!g) return `<button class="btn" data-v="${i}" ${mode === 'load' ? 'disabled' : ''}><span class="t">${i + 1}번 칸</span><span class="d">비어 있음</span></button>`;
-        return `<button class="btn" data-v="${i}"><span class="t">${i + 1}번 칸 · ${esc(g.p.name)}</span><span class="d">${g.year} 시즌 ${g.week > 12 ? '결산' : g.week + '주차'} · ${clubName(g.p.club)} · ${SIM.POS[g.p.pos]} · OVR ${SIM.ovr(g.p)}</span></button>`;
+        return `<button class="btn" data-v="${i}"><span class="t">${i + 1}번 칸 · ${esc(g.p.name)}</span><span class="d">${g.year} 시즌 ${g.week > 12 ? '결산' : g.week + '주차'} · ${esc(g.p.club === g.schoolId && g.schoolName ? g.schoolName : clubName(g.p.club))} · ${SIM.POS[g.p.pos]} · OVR ${SIM.ovr(g.p)}</span></button>`;
       }).join('')}
       ${next('뒤로').replace('data-v="next"', 'data-v="back"').replace('primary', '')}`);
     const v = await choose();
@@ -158,9 +158,10 @@
 
   // ── 선수 만들기
   async function createScreen() {
-    const st = { name: '', pos: 'FW', foot: 'R', look: { skin: 1, hairStyle: 0, hairColor: 0 } };
+    SIM.applyNames(null);
+    const st = { name: '', pos: 'FW', foot: 'R', look: { skin: 1, hairStyle: 0, hairColor: 0 }, sc: Math.floor(Math.random() * D.SCHOOLS.length) };
     const draw = () => {
-      const kit = kitFor(D.SCHOOLS[0][0], st.pos === 'GK');
+      const kit = kitFor(D.SCHOOLS[st.sc][0], st.pos === 'GK');
       const s = Object.assign({}, st.look, { kit, gk: st.pos === 'GK' });
       const pv = $app.querySelector('.pv');
       clearTimers();
@@ -171,12 +172,15 @@
       $app.querySelector('#skinL').textContent = PX.SKIN[st.look.skin].name;
       $app.querySelector('#hairL').textContent = PX.HAIR_STYLES[st.look.hairStyle].name;
       $app.querySelector('#colL').textContent = PX.HAIR_COLORS[st.look.hairColor].name;
+      $app.querySelector('#sch').placeholder = D.SCHOOLS[st.sc][1];
     };
     render(`${top('새 선수', '고등학교 1학년')}
       <div class="field"><label>이름</label><input id="nm" maxlength="8" placeholder="예: 최현석" autocomplete="off"></div>
       <div class="field"><label>포지션</label><div class="seg">
         ${Object.entries(SIM.POS).map(([k, v]) => `<button data-pos="${k}">${v}</button>`).join('')}</div></div>
       <div class="field"><label>주발</label><div class="seg"><button data-foot="R">오른발</button><button data-foot="L">왼발</button></div></div>
+      <div class="field"><label>학교</label><div class="stepper"><button data-step="sc:-1">◀</button><input id="sch" maxlength="10" autocomplete="off"><button data-step="sc:1">▶</button></div>
+        <p class="small muted" style="margin-top:4px">◀ ▶는 유니폼 색. 이름은 직접 지어도 되고 비워 두면 회색 글자 이름이 된다.</p></div>
       <div class="field"><label>외모</label><div class="looks"><div class="pv"></div><div class="ctl">
         <div class="stepper"><button data-step="skin:-1">◀</button><span>피부 · <b id="skinL"></b></span><button data-step="skin:1">▶</button></div>
         <div class="stepper"><button data-step="hairStyle:-1">◀</button><span>머리 · <b id="hairL"></b></span><button data-step="hairStyle:1">▶</button></div>
@@ -184,7 +188,7 @@
       </div></div></div>
       ${next('입학한다')}`);
     draw();
-    const max = { skin: PX.SKIN.length, hairStyle: PX.HAIR_STYLES.length, hairColor: PX.HAIR_COLORS.length };
+    const max = { skin: PX.SKIN.length, hairStyle: PX.HAIR_STYLES.length, hairColor: PX.HAIR_COLORS.length, sc: D.SCHOOLS.length };
     await new Promise((res) => {
       $app.onclick = (e) => {
         const b = e.target.closest('button');
@@ -194,7 +198,8 @@
         else if (b.dataset.foot) st.foot = b.dataset.foot;
         else if (b.dataset.step) {
           const [k, d] = b.dataset.step.split(':');
-          st.look[k] = (st.look[k] + +d + max[k]) % max[k];
+          if (k === 'sc') st.sc = (st.sc + +d + max.sc) % max.sc;
+          else st.look[k] = (st.look[k] + +d + max[k]) % max[k];
         } else if (b.dataset.v === 'next') {
           st.name = $app.querySelector('#nm').value.trim();
           if (!st.name) { $app.querySelector('#nm').focus(); toast('이름을 적어 주세요'); return; }
@@ -204,7 +209,8 @@
         draw();
       };
     });
-    G = SIM.newGame({ name: st.name, pos: st.pos, foot: st.foot, look: st.look, seed: (Date.now() ^ (Math.random() * 1e9)) | 0 });
+    const schoolName = $app.querySelector('#sch').value.trim();
+    G = SIM.newGame({ name: st.name, pos: st.pos, foot: st.foot, look: st.look, school: D.SCHOOLS[st.sc][0], schoolName, seed: (Date.now() ^ (Math.random() * 1e9)) | 0 });
     save();
     const p = G.p;
     render(`${top('입학')}
@@ -220,6 +226,7 @@
 
   // ── 메인 루프
   async function run() {
+    SIM.applyNames(G);
     while (G && G.phase !== 'retired') {
       if (G.phase === 'week') {
         const { action, focus } = await hub();
